@@ -43,6 +43,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: 34% center;
   animation: slowPan 18s ease-in-out infinite alternate;
 }
 
@@ -428,11 +429,25 @@ html, body, #root {
 }
 
 @keyframes pulseReady {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.06); }
+  0%, 100% {
+    box-shadow:
+      inset 0 3px 2px rgba(255, 255, 255, 0.6),
+      inset 0 -4px 4px rgba(120, 0, 0, 0.36),
+      0 6px 0 #8f0e0e,
+      0 0 0 0 rgba(255, 232, 60, 0.85),
+      0 11px 20px rgba(15, 23, 42, 0.42);
+  }
+  50% {
+    box-shadow:
+      inset 0 3px 2px rgba(255, 255, 255, 0.6),
+      inset 0 -4px 4px rgba(120, 0, 0, 0.36),
+      0 6px 0 #8f0e0e,
+      0 0 0 12px rgba(255, 232, 60, 0),
+      0 11px 20px rgba(15, 23, 42, 0.42);
+  }
 }
 
-/* Show keyboard SPACE badge ONLY on desktop/mouse devices — clean touch UI on smartphones! */
+/* Show keyboard SPACE badge ONLY on desktop/mouse wide screens — clean touch UI on smartphones! */
 .space-key-hint {
   display: none;
   position: absolute;
@@ -450,40 +465,32 @@ html, body, #root {
   pointer-events: none;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (min-width: 960px) {
   .space-key-hint {
     display: inline-block;
   }
 }
 
-/* Compact HUD sizing for landscape smartphones (e.g. 844x390) */
-@media (max-height: 500px) {
-  .lego-sq {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-  }
-  .dome-btn {
-    width: 72px;
-    height: 72px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  }
-  .parts-dock {
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    padding: 5px 8px;
-  }
-  .part-card {
-    width: 52px;
-    height: 42px;
-  }
-  .garage-tab-btn {
-    width: 48px;
-    height: 42px;
-  }
-  .star-brick-bar {
-    padding: 5px 14px;
-    gap: 7px;
-  }
+/* Portrait smartphone left/right pan buttons (shown only on portrait screens while editing!) */
+.pan-btn {
+  display: none;
+  position: absolute;
+  top: 46%;
+  transform: translateY(-50%);
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 3.5px solid rgba(255, 255, 255, 0.94);
+  z-index: 11;
+  opacity: 0.9;
+}
+
+.pan-btn-left {
+  left: calc(10px + env(safe-area-inset-left, 0px));
+}
+
+.pan-btn-right {
+  right: calc(10px + env(safe-area-inset-right, 0px));
 }
 
 /* ==================== GARAGE HUD ==================== */
@@ -645,4 +652,137 @@ html, body, #root {
   height: clamp(68px, 8.6cqi, 94px);
   border-radius: 24px;
   border: 4px solid #ffffff;
+}
+
+/* ==================== RESPONSIVE OVERRIDES (KEEP AT END OF FILE) ==================== */
+@media (max-aspect-ratio: 105 / 100) {
+  .title-actions {
+    left: 50%;
+  }
+
+  .pan-btn {
+    display: inline-flex;
+  }
+
+  /* Keep top bar clean without overlapping on narrow portrait phones */
+  .hud-top-center {
+    top: calc(70px + env(safe-area-inset-top, 0px));
+  }
+
+  .hud-top-left,
+  .hud-top-right {
+    gap: 7px;
+  }
+
+  .lego-sq {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+  }
+
+  /* 2-row BIG finger-friendly parts grid at bottom of portrait screen! */
+  .parts-dock {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+    overflow: visible;
+    border-radius: 20px;
+  }
+
+  .part-card {
+    width: 100%;
+    height: 54px;
+    border-radius: 12px;
+  }
+
+  /* Big Red Launch Dome sits cleanly ABOVE the 2-row parts grid — zero overlap! */
+  .dome-btn {
+    width: 82px;
+    height: 82px;
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Garage portrait polish: horizontal tabs at top so 3D car has ZERO UI overlap! */
+  .garage-left-rail {
+    top: calc(74px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .garage-tab-btn {
+    width: 60px;
+    height: 52px;
+  }
+
+  .garage-tab-btn.tab-active {
+    transform: translateY(-4px) scale(1.08);
+  }
+
+  .garage-dock {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    transform: none;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 20px;
+  }
+
+  .g-chip-card {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 82px;
+    height: 58px;
+    border-radius: 12px;
+  }
+
+  .garage-dome-btn {
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .goal-overlay {
+    bottom: 22%;
+  }
+}
+
+/* Compact HUD sizing for landscape smartphones (e.g. 844x390) */
+@media (max-height: 500px) and (min-aspect-ratio: 106 / 100) {
+  .lego-sq {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+  .dome-btn {
+    width: 72px;
+    height: 72px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .parts-dock {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 5px 8px;
+  }
+  .part-card {
+    width: 52px;
+    height: 42px;
+  }
+  .garage-tab-btn {
+    width: 48px;
+    height: 42px;
+  }
+  .star-brick-bar {
+    padding: 5px 14px;
+    gap: 7px;
+  }
 }

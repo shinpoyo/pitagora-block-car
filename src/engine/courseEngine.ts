@@ -56,6 +56,8 @@ interface DominoRowRuntime {
   triggered: boolean;
   elapsed: number;
   armPivot: THREE.Group;
+  shelfCenterX: number;
+  shelfY: number;
   dominoes: {
     mesh: THREE.Object3D;
     initPos: THREE.Vector3;
@@ -129,6 +131,7 @@ export interface CourseCallbacks {
   onRunStateChange: (state: CourseRunState) => void;
   onSlotsChange: (slots: Record<string, SlotPartType | null>) => void;
   onGoalReached: (stageId: number) => void;
+  onGoalUiReady?: () => void;
 }
 
 export class CourseEngine {
@@ -160,6 +163,19 @@ export class CourseEngine {
   private goalFlagMesh: THREE.Object3D | null = null;
   private goalReached = false;
   private goalCelebrationTime = 0;
+  private goalUiNotified = false;
+
+  // 4-year-old pacing & dramatic focus states!
+  private waitForContraptionTimer = 0; // Car politely pauses at switch while child watches dominoes -> marble -> drawbridge!
+  private focusPoint: THREE.Vector3 | null = null;
+  private crashSlowMoTimer = 0; // Brief playful slow-motion pop when smashing LEGO tower!
+
+  // Camera pan & smooth follow (keeps bricks BIG even on portrait smartphones!)
+  private editPanX = 0;
+  private isPanningCamera = false;
+  private panLastClientX = 0;
+  private cameraTargetPos = new THREE.Vector3();
+  private cameraLookTarget = new THREE.Vector3();
 
   private rewindProgress = 0;
   private rewindCarStartPos = new THREE.Vector3();
@@ -202,10 +218,11 @@ export class CourseEngine {
     this.scene.add(this.stageRoot);
 
     const aspect = (container.clientWidth || 16) / (container.clientHeight || 9);
-    this.camera = new THREE.PerspectiveCamera(35, aspect, 0.5, 140);
+    this.camera = new THREE.PerspectiveCamera(36, aspect, 0.5, 140);
 
+    // Gentle toy gravity so every jump, ramp, and cascade is slow, floaty, and crystal clear for a 4-year-old!
     this.matterEngine = Matter.Engine.create({
-      gravity: { x: 0, y: 1.55, scale: 0.001 }
+      gravity: { x: 0, y: 0.82, scale: 0.001 }
     });
 
     this.buildStage(this.stage, initialSavedSlots);
@@ -225,19 +242,24 @@ export class CourseEngine {
     this.selectedTool = tool;
   }
 
+  public panCamera(deltaX: number) {
+    if (this.runState !== 'editing') return;
+    this.editPanX = THREE.MathUtils.clamp(this.editPanX + deltaX, -7.8, 9.2);
+  }
+
   /** Friendly helper for 4-year-olds: tapping a part in non-sandbox stages with only 1 empty required slot auto-fills it */
   public quickSelectOrPlace(tool: BuilderToolType) {
     this.selectedTool = tool;
     if (this.runState !== 'editing' || tool === 'eraser') return;
-    if (this.stage.isSandbox) return; // In sandbox, kids paint directly on the 12-slot board!
+    if (this.stage.isSandbox) return;
 
     const recommendedEmpty = this.slots.filter((s) => s.def.recommended && !s.placedPart);
     if (recommendedEmpty.length === 1) {
       this.placePartInSlot(recommendedEmpty[0], tool, true);
+      this.editPanX = THREE.MathUtils.clamp(recommendedEmpty[0].def.x, -7.8, 9.2);
     }
   }
 
-  /** Apply a full preset layout (used by Sandbox Random Dice button!) */
   public applySlotLayout(layout: Record<string, SlotPartType | null>) {
     if (this.runState !== 'editing') {
       this.finishRewind();
@@ -257,7 +279,6 @@ export class CourseEngine {
     this.emitSlots();
   }
 
-  /** Clear all buildable slots in Sandbox */
   public clearAllSlots() {
     if (this.runState !== 'editing') {
       this.finishRewind();
@@ -290,9 +311,65 @@ export class CourseEngine {
     this.callbacks.onSlotsChange(map);
   }
 
-  private getResponsiveCameraZ(): number {
-    const aspectFactor = Math.max(1.0, 1.62 / Math.max(0.55, this.camera.aspect));
-    return (this.stage.cameraDistance - 1.0) * aspectFactor;
+  private isPortraitMode(): boolean {
+    return this.camera.aspect < 1.05;
+  }
+
+  /**
+   * Compute close-up, crystal-clear camera framing!
+   * On portrait smartphones, instead of zooming way out into tiny ants, we keep the camera CLOSE
+   * so LEGO bricks are big enough for a 4-year-old's fingers, and pan/follow smoothly!
+   */
+  private computeCameraPose(
+    focusX: number,
+    focusY: number,
+    mode: 'edit' | 'run' | 'contraption' | 'goal'
+  ): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    const portrait = this.isPortraitMode();
+
+    if (portrait) {
+      // Portrait phone: BIG, zoomed-in, super readable bricks!
+      const z =
+        mode === 'contraption' ? 16.5 : mode === 'goal' ? 15.5 : mode === 'run' ? 18.0 : 21.5;
+      const yOff = mode === 'edit' ? 5.6 : 5.0;
+      return {
+        pos: new THREE.Vector3(focusX - 0.8, focusY + yOff, z),
+        look: new THREE.Vector3(focusX + 0.2, focusY + 0.2, 0)
+      };
+    }
+
+    // Landscape phone / tablet / PC / TV: panoramic miniature diorama while editing, gentle close-up follow while running!
+    const aspectBoost = Math.max(1.0, 1.58 / Math.max(1.05, this.camera.aspect));
+    if (mode === 'edit') {
+      const z = (this.stage.cameraDistance - 1.4) * aspectBoost;
+      return {
+        pos: new THREE.Vector3(this.stage.cameraCenter.x - 2.0, this.stage.cameraCenter.y + 7.4, z),
+        look: new THREE.Vector3(this.stage.cameraCenter.x + 0.3, this.stage.cameraCenter.y + 0.2, 0)
+      };
+    }
+
+    if (mode === 'contraption') {
+      const z = 16.2 * aspectBoost;
+      return {
+        pos: new THREE.Vector3(focusX - 1.2, focusY + 5.2, z),
+        look: new THREE.Vector3(focusX + 0.4, focusY + 0.2, 0)
+      };
+    }
+
+    if (mode === 'goal') {
+      const z = 15.5 * aspectBoost;
+      return {
+        pos: new THREE.Vector3(focusX - 1.6, focusY + 5.0, z),
+        look: new THREE.Vector3(focusX, focusY + 0.6, 0)
+      };
+    }
+
+    // Running on landscape: gently zoom in so every bump, domino, and crash feels thrilling and clear!
+    const z = 18.8 * aspectBoost;
+    return {
+      pos: new THREE.Vector3(focusX - 1.2, focusY + 5.8, z),
+      look: new THREE.Vector3(focusX + 0.8, focusY + 0.3, 0)
+    };
   }
 
   private clearStage() {
@@ -314,6 +391,10 @@ export class CourseEngine {
     this.goalFlagMesh = null;
     this.goalReached = false;
     this.goalCelebrationTime = 0;
+    this.goalUiNotified = false;
+    this.waitForContraptionTimer = 0;
+    this.focusPoint = null;
+    this.crashSlowMoTimer = 0;
   }
 
   private buildStage(stage: StageDefinition, savedSlots?: Record<string, SlotPartType | null>) {
@@ -322,12 +403,15 @@ export class CourseEngine {
     this.rocketSoundPlayed = false;
     this.lastCrashSoundAt = -1;
 
-    this.camera.position.set(
-      stage.cameraCenter.x - 2.2,
-      stage.cameraCenter.y + 8.0,
-      this.getResponsiveCameraZ()
-    );
-    this.camera.lookAt(stage.cameraCenter.x + 0.3, stage.cameraCenter.y + 0.2, 0);
+    // Default edit focus on portrait phones: center right on the first empty slot so the child immediately sees what to tap!
+    const firstSlot = stage.slots.find((s) => s.recommended) ?? stage.slots[0];
+    this.editPanX = firstSlot ? firstSlot.x : stage.cameraCenter.x;
+
+    const initialPose = this.computeCameraPose(this.editPanX, stage.cameraCenter.y, 'edit');
+    this.camera.position.copy(initialPose.pos);
+    this.cameraTargetPos.copy(initialPose.pos);
+    this.cameraLookTarget.copy(initialPose.look);
+    this.camera.lookAt(this.cameraLookTarget);
 
     // Safety baseplate physics floor
     const floorPhy = toPhy(0, FLOOR_Y - 0.3);
@@ -345,8 +429,8 @@ export class CourseEngine {
       const body = Matter.Bodies.rectangle(phyPos.x, phyPos.y, p.w * PHY_SCALE, p.h * PHY_SCALE, {
         isStatic: true,
         angle: -ang,
-        friction: 0.06,
-        restitution: 0.05,
+        friction: 0.05,
+        restitution: 0.04,
         chamfer: { radius: 8 }
       });
       Matter.Composite.add(this.matterEngine.world, body);
@@ -379,7 +463,7 @@ export class CourseEngine {
       }
     });
 
-    // 2. Buildable Snap-Grid Hologram Slots (1st Floor & 2nd Floor!)
+    // 2. Buildable Snap-Grid Hologram Slots (1st Floor & 2nd Floor)
     stage.slots.forEach((slotDef) => {
       const isUpper = (slotDef.row ?? 0) > 0;
       const holo = new THREE.Group();
@@ -389,9 +473,9 @@ export class CourseEngine {
         studs: !isUpper,
         studPitch: 0.5,
         transparent: true,
-        opacity: isUpper ? 0.2 : 0.48,
+        opacity: isUpper ? 0.22 : 0.52,
         emissive: '#00bfff',
-        emissiveIntensity: isUpper ? 0.35 : 0.75,
+        emissiveIntensity: isUpper ? 0.35 : 0.82,
         castShadow: false
       });
       holo.add(ghostBrick);
@@ -399,7 +483,7 @@ export class CourseEngine {
       const holoEdgeMat = new THREE.LineBasicMaterial({
         color: isUpper ? '#38bdf8' : '#0077dd',
         transparent: true,
-        opacity: isUpper ? 0.55 : 0.95
+        opacity: isUpper ? 0.58 : 0.95
       });
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(slotDef.width * 0.96, 0.48, 2.06)),
@@ -407,22 +491,23 @@ export class CourseEngine {
       );
       holo.add(edges);
 
-      if (slotDef.recommended) {
-        const starGeo = new THREE.OctahedronGeometry(0.3, 0);
+      // Bouncing golden arrow/star pointer above empty recommended slots so a 4-year-old knows "Tap here!"
+      if (slotDef.recommended || (stage.isSandbox && !isUpper)) {
+        const starGeo = new THREE.OctahedronGeometry(slotDef.recommended ? 0.34 : 0.22, 0);
         const starMat = getPlasticMaterial(LEGO_COLORS.orange, {
           emissive: '#ffaa00',
-          emissiveIntensity: 0.85
+          emissiveIntensity: 0.9
         });
         const star = new THREE.Mesh(starGeo, starMat);
-        star.position.set(0, 0.9, 0);
+        star.position.set(0, 0.92, 0);
         star.name = 'slotStar';
         holo.add(star);
       }
 
-      // Generous raycast hitbox for effortless touch & click painting
-      const hitH = isUpper ? 1.3 : 1.35;
+      // Extra-generous touch hitbox for little fingers!
+      const hitH = isUpper ? 1.25 : 1.45;
       const hitMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(slotDef.width, hitH, 2.5),
+        new THREE.BoxGeometry(slotDef.width * 1.04, hitH, 2.6),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       hitMesh.position.set(slotDef.x, slotDef.y + 0.12, 0);
@@ -447,7 +532,6 @@ export class CourseEngine {
       };
       this.slots.push(runtime);
 
-      // Populate saved or default pre-placed parts
       const initialPart =
         savedSlots && slotDef.id in savedSlots
           ? savedSlots[slotDef.id]
@@ -463,18 +547,18 @@ export class CourseEngine {
       const swGroup = new THREE.Group();
       swGroup.position.set(sw.x, sw.y, 0);
 
-      const base = createLegoBrick(0.95, 0.16, 1.1, LEGO_COLORS.darkGray, { studs: false });
+      const base = createLegoBrick(1.05, 0.16, 1.15, LEGO_COLORS.darkGray, { studs: false });
       base.position.y = 0.08;
       swGroup.add(base);
 
       const cap = new THREE.Group();
       const capCyl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.42, 0.24, 20),
-        getPlasticMaterial(sw.color)
+        new THREE.CylinderGeometry(0.42, 0.46, 0.26, 20),
+        getPlasticMaterial(sw.color, { emissive: '#ff2222', emissiveIntensity: 0.25 })
       );
       capCyl.castShadow = true;
       cap.add(capCyl);
-      cap.position.y = 0.28;
+      cap.position.y = 0.29;
       swGroup.add(cap);
       this.stageRoot.add(swGroup);
 
@@ -484,23 +568,24 @@ export class CourseEngine {
         const b = pts[i + 1];
         const segLen = a.distanceTo(b);
         const seg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.085, 0.085, segLen, 10),
+          new THREE.CylinderGeometry(0.1, 0.1, segLen, 10),
           getPlasticMaterial(sw.color)
         );
         seg.position.copy(a).lerp(b, 0.5);
         seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
         this.stageRoot.add(seg);
 
-        const joint = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), getPlasticMaterial(sw.color));
+        const joint = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 10), getPlasticMaterial(sw.color));
         joint.position.copy(a);
         this.stageRoot.add(joint);
       }
 
+      // Bright big glowing signal orbs that travel slowly along the cable!
       const pulses: THREE.Mesh[] = [];
       for (let k = 0; k < 3; k++) {
         const pMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.16, 12, 12),
-          getPlasticMaterial('#fff066', { emissive: '#ffee33', emissiveIntensity: 1.4 })
+          new THREE.SphereGeometry(0.22, 12, 12),
+          getPlasticMaterial('#fff066', { emissive: '#ffee33', emissiveIntensity: 1.8 })
         );
         pMesh.visible = false;
         this.stageRoot.add(pMesh);
@@ -563,10 +648,10 @@ export class CourseEngine {
         const dx = row.startX + i * row.spacing;
         const domPivot = new THREE.Group();
         domPivot.position.set(dx, row.y, shelfZ);
-        const domMesh = createLegoBrick(0.18, 1.08, 0.56, dominoColors[i % dominoColors.length], {
+        const domMesh = createLegoBrick(0.2, 1.12, 0.58, dominoColors[i % dominoColors.length], {
           studs: false
         });
-        domMesh.position.y = 0.54;
+        domMesh.position.y = 0.56;
         domPivot.add(domMesh);
         this.stageRoot.add(domPivot);
         dominoes.push({
@@ -581,8 +666,8 @@ export class CourseEngine {
       let ballRuntime: DominoRowRuntime['ball'];
       if (row.hasEndBall) {
         const ballStartX = row.startX + row.count * row.spacing + 0.15;
-        const ballStartY = row.y + 0.3;
-        const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 24), getChromeMaterial());
+        const ballStartY = row.y + 0.34;
+        const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 24), getChromeMaterial());
         ballMesh.castShadow = true;
         ballMesh.position.set(ballStartX, ballStartY, shelfZ);
         this.stageRoot.add(ballMesh);
@@ -618,6 +703,8 @@ export class CourseEngine {
         triggered: false,
         elapsed: 0,
         armPivot,
+        shelfCenterX,
+        shelfY: row.y,
         dominoes,
         ball: ballRuntime
       });
@@ -666,12 +753,12 @@ export class CourseEngine {
       });
     });
 
-    // 6. Fixed Stage Towers (if any)
+    // 6. Fixed Stage Towers
     stage.towers.forEach((tw) => {
       this.spawnTowerBricks(tw.x, tw.baseY, tw.cols, tw.rows);
     });
 
-    // 7. Fixed Stage Xylophone (if any)
+    // 7. Fixed Stage Xylophone
     if (stage.xylophone) {
       this.spawnXylophoneKeys(stage.xylophone.x, stage.xylophone.y, stage.xylophone.keys, 0.39);
     }
@@ -785,13 +872,13 @@ export class CourseEngine {
     const kusuMat = getPlasticMaterial(LEGO_COLORS.gold, { roughness: 0.16, metalness: 0.35, clearcoat: 0.85 });
     const leftHalf = new THREE.Group();
     leftHalf.position.set(0.2, 2.55, 0);
-    const hemiL = new THREE.Mesh(new THREE.SphereGeometry(0.54, 18, 14, Math.PI / 2, Math.PI), kusuMat);
+    const hemiL = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 14, Math.PI / 2, Math.PI), kusuMat);
     hemiL.castShadow = true;
     leftHalf.add(hemiL);
 
     const rightHalf = new THREE.Group();
     rightHalf.position.set(0.2, 2.55, 0);
-    const hemiR = new THREE.Mesh(new THREE.SphereGeometry(0.54, 18, 14, -Math.PI / 2, Math.PI), kusuMat);
+    const hemiR = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 14, -Math.PI / 2, Math.PI), kusuMat);
     hemiR.castShadow = true;
     rightHalf.add(hemiR);
 
@@ -828,9 +915,10 @@ export class CourseEngine {
     this.carBody = Matter.Bodies.rectangle(phy.x, phy.y, carW * PHY_SCALE, carH * PHY_SCALE, {
       isStatic: false,
       chamfer: { radius: 22 },
-      friction: 0.012,
-      frictionAir: 0.003,
-      restitution: 0.14,
+      friction: 0.01,
+      frictionStatic: 0.01,
+      frictionAir: 0.005,
+      restitution: 0.1,
       density: this.carConfig.body === 'dump' ? 0.0042 : 0.003
     });
     Matter.Composite.add(this.matterEngine.world, this.carBody);
@@ -850,14 +938,12 @@ export class CourseEngine {
     slot.slotDominoes = undefined;
     slot.boosterArrows = undefined;
 
-    // Remove slot-owned 3D tower bricks
     for (let i = this.towerBricks.length - 1; i >= 0; i--) {
       if (this.towerBricks[i].slotId === slot.def.id) {
         this.stageRoot.remove(this.towerBricks[i].mesh);
         this.towerBricks.splice(i, 1);
       }
     }
-    // Remove slot-owned xylophone keys
     for (let i = this.xylophoneKeys.length - 1; i >= 0; i--) {
       if (this.xylophoneKeys[i].slotId === slot.def.id) {
         this.stageRoot.remove(this.xylophoneKeys[i].mesh);
@@ -873,7 +959,6 @@ export class CourseEngine {
     }
   }
 
-  /** Place any of the 8 glossy 3D LEGO contraption parts into a grid slot! */
   private placePartInSlot(slot: SlotRuntime, part: SlotPartType, withFeedback = true) {
     this.clearSlot(slot, false);
 
@@ -926,7 +1011,6 @@ export class CourseEngine {
       Matter.Composite.add(this.matterEngine.world, body);
       slot.placedBodies.push(body);
     } else if (part === 'ramp') {
-      // Smooth flush-aligned uphill LEGO ramp connecting Floor 0 -> Floor 1 (+SANDBOX_CELL_H)!
       const rise = SANDBOX_CELL_H + 0.04;
       const rampAngle = Math.atan2(rise, w);
       const rampLen = Math.hypot(w, rise) + 0.24;
@@ -960,7 +1044,6 @@ export class CourseEngine {
       Matter.Composite.add(this.matterEngine.world, body);
       slot.placedBodies.push(body);
     } else if (part === 'slope_down') {
-      // Smooth flush-aligned downhill LEGO roller-coaster slope connecting Floor 1 -> Floor 0!
       const rise = SANDBOX_CELL_H + 0.04;
       const absAngle = Math.atan2(rise, w);
       const rampAngle = -absAngle;
@@ -995,7 +1078,6 @@ export class CourseEngine {
       Matter.Composite.add(this.matterEngine.world, body);
       slot.placedBodies.push(body);
     } else if (part === 'booster') {
-      // Glowing Cyan Turbo Booster Track!
       const deck = createLegoBrick(w + 0.08, 0.48, 2.15, LEGO_COLORS.blue, { studs: false });
       slot.placedGroup.add(deck);
 
@@ -1053,7 +1135,6 @@ export class CourseEngine {
       Matter.Composite.add(this.matterEngine.world, body);
       slot.placedBodies.push(body);
     } else if (part === 'tower') {
-      // Road Deck + Smashable Colorful 3D LEGO Block Tower!
       const bridge = createLegoBrick(w + 0.08, 0.48, 2.15, LEGO_COLORS.tan, {
         studs: true,
         studPitch: 0.5
@@ -1071,7 +1152,6 @@ export class CourseEngine {
       Matter.Composite.add(this.matterEngine.world, body);
       slot.placedBodies.push(body);
     } else if (part === 'xylophone') {
-      // Musical Rainbow Xylophone Road!
       const bridge = createLegoBrick(w + 0.08, 0.48, 2.15, LEGO_COLORS.white, { studs: false });
       slot.placedGroup.add(bridge);
 
@@ -1108,12 +1188,12 @@ export class CourseEngine {
     this.setRunState('running');
     soundEngine.playLaunch();
 
-    // Hide empty slot holograms during launch so the 3D LEGO course looks clean like a movie!
     this.slots.forEach((s) => {
       if (!s.placedPart) s.hologramGroup.visible = false;
     });
 
-    const startSpeed = this.carConfig.body === 'racer' || this.carConfig.body === 'shinkansen' ? 7.6 : 6.4;
+    // Calm, easy-to-follow starting speed for 4-year-olds!
+    const startSpeed = this.carConfig.body === 'racer' || this.carConfig.body === 'shinkansen' ? 3.2 : 2.6;
     Matter.Body.setVelocity(this.carBody, { x: startSpeed, y: 0 });
     Matter.Body.setAngularVelocity(this.carBody, 0);
 
@@ -1121,7 +1201,7 @@ export class CourseEngine {
       this.carVisual.flame.visible = true;
       if (!this.rocketSoundPlayed) {
         this.rocketSoundPlayed = true;
-        setTimeout(() => soundEngine.playRocket(), 220);
+        setTimeout(() => soundEngine.playRocket(), 350);
       }
     }
   }
@@ -1143,6 +1223,9 @@ export class CourseEngine {
       tb.rewindingFromRot = tb.mesh.rotation.clone();
     });
 
+    this.waitForContraptionTimer = 0;
+    this.focusPoint = null;
+    this.crashSlowMoTimer = 0;
     this.rewindProgress = 0;
     this.setRunState('rewinding');
   }
@@ -1161,7 +1244,7 @@ export class CourseEngine {
 
     this.switches.forEach((sw) => {
       sw.triggered = false;
-      sw.capMesh.position.y = 0.28;
+      sw.capMesh.position.y = 0.29;
       sw.pulseProgress = 0;
       sw.cablePulses.forEach((p) => (p.visible = false));
     });
@@ -1228,6 +1311,10 @@ export class CourseEngine {
 
     this.goalReached = false;
     this.goalCelebrationTime = 0;
+    this.goalUiNotified = false;
+    this.waitForContraptionTimer = 0;
+    this.focusPoint = null;
+    this.crashSlowMoTimer = 0;
     this.rocketSoundPlayed = false;
     this.lastCrashSoundAt = -1;
     this.setRunState('editing');
@@ -1251,25 +1338,25 @@ export class CourseEngine {
       LEGO_COLORS.orange,
       LEGO_COLORS.purple
     ];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 48; i++) {
       const col = colors[i % colors.length];
-      const geo = i % 3 === 0 ? new THREE.OctahedronGeometry(0.14, 0) : new THREE.BoxGeometry(0.22, 0.14, 0.22);
+      const geo = i % 3 === 0 ? new THREE.OctahedronGeometry(0.15, 0) : new THREE.BoxGeometry(0.22, 0.14, 0.22);
       const mesh = new THREE.Mesh(geo, getPlasticMaterial(col, { clearcoat: 0.9 }));
       mesh.position.set(gx + 0.2, gy + 2.5, (Math.random() - 0.5) * 0.6);
       this.stageRoot.add(mesh);
       this.confetti.push({
         mesh,
         vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 6.5,
-          2.2 + Math.random() * 4.2,
-          (Math.random() - 0.5) * 5.2
+          (Math.random() - 0.5) * 5.2,
+          2.0 + Math.random() * 3.8,
+          (Math.random() - 0.5) * 4.5
         ),
         rotVel: new THREE.Vector3(
-          (Math.random() - 0.5) * 12,
-          (Math.random() - 0.5) * 12,
-          (Math.random() - 0.5) * 12
+          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 9
         ),
-        life: 3.5
+        life: 4.5
       });
     }
   }
@@ -1293,7 +1380,6 @@ export class CourseEngine {
       this.emitSlots();
       return;
     }
-    // Tapping a slot that already has the SAME part toggles it off cleanly (great for kids!)
     if (isSingleClick && slot.placedPart === this.selectedTool) {
       this.clearSlot(slot, true);
       this.emitSlots();
@@ -1312,6 +1398,10 @@ export class CourseEngine {
       this.isPainting = true;
       this.lastPaintedSlotId = slot.def.id;
       this.applyToolToSlot(slot, true);
+    } else if (this.isPortraitMode()) {
+      // Touch-drag empty sky/floor background on portrait phones to pan smoothly across the course!
+      this.isPanningCamera = true;
+      this.panLastClientX = e.clientX;
     }
   };
 
@@ -1320,11 +1410,17 @@ export class CourseEngine {
       this.hoveredSlotId = null;
       return;
     }
+    if (this.isPanningCamera) {
+      const dx = e.clientX - this.panLastClientX;
+      this.panLastClientX = e.clientX;
+      this.editPanX = THREE.MathUtils.clamp(this.editPanX - dx * 0.032, -7.8, 9.2);
+      return;
+    }
+
     const slot = this.raycastSlot(e.clientX, e.clientY);
     this.hoveredSlotId = slot ? slot.def.id : null;
     this.renderer.domElement.style.cursor = slot ? 'pointer' : 'default';
 
-    // Drag-paint across LEGO slots smoothly!
     if (this.isPainting && slot && slot.def.id !== this.lastPaintedSlotId) {
       this.lastPaintedSlotId = slot.def.id;
       this.applyToolToSlot(slot, false);
@@ -1334,6 +1430,7 @@ export class CourseEngine {
   private handlePointerUp = () => {
     this.isPainting = false;
     this.lastPaintedSlotId = null;
+    this.isPanningCamera = false;
   };
 
   private handleResize() {
@@ -1341,47 +1438,73 @@ export class CourseEngine {
     const h = this.container.clientHeight;
     if (!w || !h) return;
     this.camera.aspect = w / h;
-    this.camera.position.z = this.getResponsiveCameraZ();
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   }
 
-  private updateRunningPhysics(dt: number) {
+  private updateRunningPhysics(rawDt: number) {
     if (!this.carBody || !this.carVisual) return;
+
+    // Playful slow-motion pop right when smashing a LEGO tower so a 4-year-old sees every brick fly!
+    let timeScale = 1.0;
+    if (this.crashSlowMoTimer > 0) {
+      this.crashSlowMoTimer = Math.max(0, this.crashSlowMoTimer - rawDt);
+      timeScale = 0.36;
+    }
+    const dt = rawDt * timeScale;
 
     const pos = fromPhy(this.carBody.position.x, this.carBody.position.y);
     const vel = this.carBody.velocity;
 
-    if (!this.goalReached) {
-      let targetSpeed = 6.2;
-      if (this.carConfig.body === 'racer' || this.carConfig.body === 'shinkansen') targetSpeed = 7.4;
-      if (this.carConfig.gadget === 'rocket') targetSpeed += 1.65;
-      if (this.carConfig.wheel === 'crawler') targetSpeed += 0.4;
+    // Dramatic NHK PythagoraSwitch pause: while watching the domino -> marble -> drawbridge chain,
+    // the car politely brakes at the switch and watches with the child, then zooms off once the chain finishes!
+    const isWatchingContraption = this.waitForContraptionTimer > 0;
+    if (isWatchingContraption) {
+      this.waitForContraptionTimer = Math.max(0, this.waitForContraptionTimer - rawDt);
+      Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.8, y: vel.y });
+      if (this.waitForContraptionTimer <= 0) {
+        this.focusPoint = null;
+        soundEngine.playLaunch();
+        Matter.Body.setVelocity(this.carBody, { x: 3.1, y: 0 });
+      }
+    } else if (!this.goalReached) {
+      // Friendly, calm 4-year-old cruise-control pace (~6-8 seconds per stage, NEVER stalls on static friction!)
+      let targetSpeed = 3.1;
+      if (this.carConfig.body === 'racer' || this.carConfig.body === 'shinkansen') targetSpeed = 3.6;
+      if (this.carConfig.gadget === 'rocket') targetSpeed += 0.45;
+      if (this.carConfig.wheel === 'crawler') targetSpeed += 0.2;
 
-      if (vel.x < targetSpeed && pos.y > FLOOR_Y + 0.8) {
-        // Extra uphill torque when climbing ramps to Floor 2!
-        const uphillBoost = this.carBody.angle < -0.1 ? 0.048 : 0;
-        const accel = (this.carConfig.gadget === 'rocket' ? 0.056 : 0.042) + uphillBoost;
-        Matter.Body.applyForce(this.carBody, this.carBody.position, { x: accel, y: -uphillBoost * 0.45 });
+      if (pos.y > FLOOR_Y + 0.8) {
+        if (vel.x < targetSpeed) {
+          // Smooth cruise motor smoothly overcomes slopes and static friction after switch pauses!
+          const climbBoost = this.carBody.angle < -0.1 ? 0.65 : 0;
+          const nextVx = THREE.MathUtils.lerp(vel.x, targetSpeed + climbBoost, Math.min(1, rawDt * 4.5));
+          const nextVy = this.carBody.angle < -0.1 ? Math.min(vel.y, -0.35) : vel.y;
+          Matter.Body.setVelocity(this.carBody, { x: nextVx, y: nextVy });
+        } else if (vel.x > targetSpeed + 2.4) {
+          // Soft top-speed cap so downhill slopes & boosters stay exciting yet easy to follow!
+          Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.96, y: vel.y });
+        }
       }
 
-      if (this.carConfig.gadget === 'propeller' && vel.y > 0.6) {
-        Matter.Body.applyForce(this.carBody, this.carBody.position, { x: 0.004, y: -0.016 });
+      if (this.carConfig.gadget === 'propeller' && vel.y > 0.4) {
+        Matter.Body.applyForce(this.carBody, this.carBody.position, { x: 0.002, y: -0.008 });
       }
 
       const angle = this.carBody.angle;
       if (Math.abs(angle) > 0.42) {
-        Matter.Body.setAngularVelocity(this.carBody, this.carBody.angularVelocity * 0.82 - angle * 0.055);
+        Matter.Body.setAngularVelocity(this.carBody, this.carBody.angularVelocity * 0.82 - angle * 0.05);
       }
     } else {
-      Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.9, y: vel.y });
+      // Gentle stop right under the bursting golden kusudama!
+      Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.86, y: vel.y });
     }
 
     const stepMs = Math.min(dt, 0.033) * 1000;
     if (stepMs > 16.66) {
       Matter.Engine.update(this.matterEngine, stepMs / 2);
       Matter.Engine.update(this.matterEngine, stepMs / 2);
-    } else {
+    } else if (stepMs > 0.5) {
       Matter.Engine.update(this.matterEngine, stepMs);
     }
 
@@ -1389,30 +1512,35 @@ export class CourseEngine {
     this.carVisual.root.position.set(newPos.x, newPos.y, 0);
     this.carVisual.root.rotation.z = -this.carBody.angle;
 
-    const wheelSpin = this.carBody.velocity.x * dt * 1.9;
+    const wheelSpin = this.carBody.velocity.x * dt * 2.1;
     this.carVisual.wheels.forEach((w) => {
       w.rotation.z -= wheelSpin;
     });
 
     this.carVisual.driverGroup.position.y =
-      this.baseDriverY + Math.abs(Math.sin(this.elapsed * 14)) * 0.06;
+      this.baseDriverY + Math.abs(Math.sin(this.elapsed * 10)) * 0.06;
 
-    // 1. Check Red Switches
+    // 1. Check Red Switches -> Start clear, watchable Pythagora chain!
     this.switches.forEach((sw) => {
-      if (!sw.triggered && Math.abs(newPos.x - sw.x) < 1.15 && Math.abs(newPos.y - sw.y) < 1.35) {
+      if (!sw.triggered && Math.abs(newPos.x - sw.x) < 1.15 && Math.abs(newPos.y - sw.y) < 1.4) {
         sw.triggered = true;
         sw.capMesh.position.y = 0.16;
         soundEngine.playSwitch();
+
         this.dominoRows.forEach((row) => {
           if (row.triggerBySwitchId === sw.id) {
             row.triggered = true;
+            // Pause the car briefly & swing the camera smoothly to watch the domino -> marble -> drawbridge chain!
+            const hasBridge = Boolean(row.ball?.opensDrawbridgeId);
+            this.waitForContraptionTimer = hasBridge ? 2.55 : 1.75;
+            this.focusPoint = new THREE.Vector3(row.shelfCenterX, row.shelfY - 0.5, 0);
           }
         });
       }
       if (sw.triggered) {
-        sw.pulseProgress += dt * 1.8;
+        sw.pulseProgress += rawDt * 1.15;
         sw.cablePulses.forEach((p, idx) => {
-          const t = (sw.pulseProgress - idx * 0.22) % 1.2;
+          const t = (sw.pulseProgress - idx * 0.25) % 1.3;
           if (t >= 0 && t <= 1 && sw.cablePath.length >= 2) {
             p.visible = true;
             const totalSegs = sw.cablePath.length - 1;
@@ -1435,31 +1563,32 @@ export class CourseEngine {
           Math.abs(newPos.x - slot.def.x) < slot.def.width * 0.45 &&
           Math.abs(newPos.y - (slot.def.y + 0.8)) < 1.15
         ) {
-          slot.springBounceTimer = 0.45;
+          slot.springBounceTimer = 0.6;
           soundEngine.playSpring();
-          const jumpY = this.carConfig.gadget === 'propeller' ? -8.8 : -8.1;
-          const boostX = this.carConfig.gadget === 'rocket' ? 6.9 : 6.0;
-          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x * 0.85, boostX), y: jumpY });
+          // Floaty, readable big jump arc tuned for gentle 0.82 gravity!
+          const jumpY = this.carConfig.gadget === 'propeller' ? -6.4 : -5.8;
+          const boostX = this.carConfig.gadget === 'rocket' ? 4.3 : 3.8;
+          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x * 0.9, boostX), y: jumpY });
         }
         if (slot.springBounceTimer > 0) {
-          slot.springBounceTimer = Math.max(0, slot.springBounceTimer - dt);
+          slot.springBounceTimer = Math.max(0, slot.springBounceTimer - rawDt);
           if (slot.springPadMesh) {
-            const p = slot.springBounceTimer / 0.45;
-            slot.springPadMesh.position.y = 0.52 + Math.sin(p * Math.PI * 3) * 0.34 * p;
+            const p = slot.springBounceTimer / 0.6;
+            slot.springPadMesh.position.y = 0.52 + Math.sin(p * Math.PI * 3) * 0.36 * p;
           }
         }
       }
 
       if (slot.placedPart === 'booster') {
-        if (slot.boosterCooldown > 0) slot.boosterCooldown = Math.max(0, slot.boosterCooldown - dt);
+        if (slot.boosterCooldown > 0) slot.boosterCooldown = Math.max(0, slot.boosterCooldown - rawDt);
         if (
           slot.boosterCooldown <= 0 &&
           Math.abs(newPos.x - slot.def.x) < slot.def.width * 0.48 &&
           Math.abs(newPos.y - (slot.def.y + 0.85)) < 1.1
         ) {
-          slot.boosterCooldown = 0.5;
+          slot.boosterCooldown = 0.7;
           soundEngine.playBoost();
-          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x, 9.8), y: Math.min(vel.y, -0.4) });
+          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x, 5.4), y: Math.min(vel.y, -0.3) });
         }
       }
 
@@ -1471,21 +1600,22 @@ export class CourseEngine {
             soundEngine.playDomino(idx);
           }
           if (sd.fallen && sd.fallAngle > -1.35) {
-            sd.fallAngle = Math.max(-1.35, sd.fallAngle - dt * 6.5);
+            sd.fallAngle = Math.max(-1.35, sd.fallAngle - dt * 5.2);
             sd.mesh.rotation.z = sd.fallAngle;
           }
         });
       }
     });
 
-    // 3. Upper Domino Chains & Rolling Steel Marbles
+    // 3. Upper Domino Chains & Rolling Silver Steel Marbles (Clear, rhythmic 4-year-old tempo!)
     this.dominoRows.forEach((row) => {
       if (!row.triggered) return;
-      row.elapsed += dt;
-      row.armPivot.rotation.z = Math.max(-0.95, -row.elapsed * 8.0);
+      row.elapsed += rawDt;
+      row.armPivot.rotation.z = Math.max(-0.95, -row.elapsed * 3.8);
 
+      // Each domino tips every 0.19s — "Pata, pata, pata, pata, pata, pata!"
       row.dominoes.forEach((d, idx) => {
-        const triggerTime = 0.05 + idx * 0.055;
+        const triggerTime = 0.28 + idx * 0.19;
         if (row.elapsed >= triggerTime) {
           if (!d.soundPlayed) {
             d.soundPlayed = true;
@@ -1493,22 +1623,24 @@ export class CourseEngine {
           }
           d.fallen = true;
           const targetAngle = idx === row.dominoes.length - 1 ? -1.35 : -1.12;
-          d.fallAngle = Math.max(targetAngle, d.fallAngle - dt * 8.5);
+          d.fallAngle = Math.max(targetAngle, d.fallAngle - rawDt * 4.5);
           d.mesh.rotation.z = d.fallAngle;
         }
       });
 
-      if (row.ball && row.elapsed >= 0.05 + row.dominoes.length * 0.055) {
+      // Silver steel marble rolls steadily down the chute!
+      const ballStartAt = 0.28 + row.dominoes.length * 0.19;
+      if (row.ball && row.elapsed >= ballStartAt) {
         row.ball.rolling = true;
       }
       if (row.ball && row.ball.rolling) {
-        row.ball.progress = Math.min(1, row.ball.progress + dt * 2.2);
+        row.ball.progress = Math.min(1, row.ball.progress + rawDt * 0.92);
         const wps = row.ball.waypoints;
-        if (row.ball.progress < 0.65) {
-          const t = row.ball.progress / 0.65;
+        if (row.ball.progress < 0.68) {
+          const t = row.ball.progress / 0.68;
           row.ball.mesh.position.lerpVectors(wps[0], wps[1], t * t);
         } else {
-          const t = (row.ball.progress - 0.65) / 0.35;
+          const t = (row.ball.progress - 0.68) / 0.32;
           row.ball.mesh.position.lerpVectors(wps[1], wps[2], t);
           if (!row.ball.bridgeTriggered && row.ball.opensDrawbridgeId) {
             row.ball.bridgeTriggered = true;
@@ -1516,33 +1648,36 @@ export class CourseEngine {
             if (bridge) {
               bridge.opening = true;
               soundEngine.playSwitch();
+              // Pan focus down onto the drawbridge lowering!
+              this.focusPoint = new THREE.Vector3(bridge.hingeX + bridge.length / 2, bridge.hingeY + 0.5, 0);
             }
           }
         }
-        row.ball.mesh.rotation.z -= dt * 10;
+        row.ball.mesh.rotation.z -= rawDt * 6;
       }
     });
 
-    // 4. Lower Drawbridges smoothly
+    // 4. Lower Drawbridges smoothly (visible, satisfying "Gatan!" drop)
     this.drawbridges.forEach((db) => {
       if (db.opening && db.currentAngle > db.openAngle) {
-        db.currentAngle = Math.max(db.openAngle, db.currentAngle - dt * 5.8);
+        db.currentAngle = Math.max(db.openAngle, db.currentAngle - rawDt * 2.2);
         this.syncDrawbridgePhysics(db);
       }
     });
 
-    // 5. 3D Slapstick LEGO Tower Crashes (supports multiple user-placed towers!)
+    // 5. 3D Slapstick LEGO Tower Crashes with brief slow-motion pop!
     const crashReach = this.carConfig.gadget === 'blade' ? 1.85 : 1.45;
-    const powerMult = this.carConfig.gadget === 'blade' ? 1.45 : this.carConfig.wheel === 'crawler' ? 1.25 : 1.0;
+    const powerMult = this.carConfig.gadget === 'blade' ? 1.35 : this.carConfig.wheel === 'crawler' ? 1.15 : 0.95;
 
     this.towerBricks.forEach((tb) => {
       if (!tb.scattered) {
         const dx = tb.mesh.position.x - newPos.x;
         const dy = tb.mesh.position.y - newPos.y;
         if (Math.abs(dx) < crashReach && Math.abs(dy) < 1.9) {
-          if (this.elapsed - this.lastCrashSoundAt > 0.16) {
+          if (this.elapsed - this.lastCrashSoundAt > 0.25) {
             this.lastCrashSoundAt = this.elapsed;
             soundEngine.playCrash();
+            this.crashSlowMoTimer = 0.32; // Brief joyful slow-mo burst!
           }
           const clusterX = tb.mesh.position.x;
           const clusterY = tb.mesh.position.y;
@@ -1550,50 +1685,52 @@ export class CourseEngine {
             if (!b.scattered && Math.abs(b.mesh.position.x - clusterX) < 1.45 && Math.abs(b.mesh.position.y - clusterY) < 2.2) {
               b.scattered = true;
               b.vel3D.set(
-                (3.6 + Math.random() * 5.2) * powerMult,
-                (3.2 + Math.random() * 4.8) * powerMult,
-                (Math.random() - 0.5) * 6.8 * powerMult
+                (2.8 + Math.random() * 4.2) * powerMult,
+                (3.0 + Math.random() * 4.2) * powerMult,
+                (Math.random() - 0.5) * 5.8 * powerMult
               );
               b.angVel3D.set(
-                (Math.random() - 0.5) * 12,
-                (Math.random() - 0.5) * 12,
-                (Math.random() - 0.5) * 14
+                (Math.random() - 0.5) * 8,
+                (Math.random() - 0.5) * 8,
+                (Math.random() - 0.5) * 10
               );
             }
           });
         }
       } else {
-        tb.vel3D.y -= 16.5 * dt;
+        tb.vel3D.y -= 11.5 * dt;
         tb.mesh.position.addScaledVector(tb.vel3D, dt);
         tb.mesh.rotation.x += tb.angVel3D.x * dt;
         tb.mesh.rotation.y += tb.angVel3D.y * dt;
         tb.mesh.rotation.z += tb.angVel3D.z * dt;
         if (tb.mesh.position.y < FLOOR_Y + 0.26) {
           tb.mesh.position.y = FLOOR_Y + 0.26;
-          tb.vel3D.y = Math.abs(tb.vel3D.y) * 0.42;
-          tb.vel3D.x *= 0.78;
-          tb.vel3D.z *= 0.78;
-          tb.angVel3D.multiplyScalar(0.75);
+          tb.vel3D.y = Math.abs(tb.vel3D.y) * 0.45;
+          tb.vel3D.x *= 0.8;
+          tb.vel3D.z *= 0.8;
+          tb.angVel3D.multiplyScalar(0.78);
         }
       }
     });
 
-    // 6. Rainbow Xylophone Musical Notes
+    // 6. Rainbow Xylophone Musical Notes (Every note rings clearly!)
     this.xylophoneKeys.forEach((k) => {
-      if (!k.played && Math.abs(newPos.x - k.x) < 0.75 && Math.abs(newPos.y - k.y) < 1.35) {
+      if (!k.played && Math.abs(newPos.x - k.x) < 0.72 && Math.abs(newPos.y - k.y) < 1.35) {
         k.played = true;
         k.bounce = 1;
         soundEngine.playXylophone(k.index);
       }
       if (k.bounce > 0) {
-        k.bounce = Math.max(0, k.bounce - dt * 4.5);
-        k.mesh.position.y = k.baseY - Math.sin(k.bounce * Math.PI) * 0.14;
+        k.bounce = Math.max(0, k.bounce - rawDt * 3.5);
+        k.mesh.position.y = k.baseY - Math.sin(k.bounce * Math.PI) * 0.18;
       }
     });
 
-    // 7. Goal Detection & Kusudama Celebration
-    if (!this.goalReached && newPos.x >= this.stage.goal.x - 0.7 && newPos.y > FLOOR_Y + 1.0) {
+    // 7. Goal Detection & Dramatic Kusudama Celebration!
+    if (!this.goalReached && newPos.x >= this.stage.goal.x - 0.65 && newPos.y > FLOOR_Y + 1.0) {
       this.goalReached = true;
+      this.goalCelebrationTime = 0;
+      this.goalUiNotified = false;
       this.setRunState('goal');
       soundEngine.playGoalJingle();
       this.spawnGoalConfetti(this.stage.goal.x, this.stage.goal.y);
@@ -1602,26 +1739,26 @@ export class CourseEngine {
 
     // 8. Playful Floor Trampoline Bounce if car falls into a gap
     if (newPos.y < FLOOR_Y + 0.75 && !this.goalReached) {
-      if (Math.abs(vel.y) > 2.2) {
+      if (Math.abs(vel.y) > 1.6) {
         soundEngine.playSpring();
       }
-      Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x * 0.92, 4.5), y: Math.min(vel.y, -4.5) });
+      Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x * 0.9, 2.8), y: Math.min(vel.y, -3.5) });
     }
   }
 
   private updateAnimations(dt: number) {
     if (this.carVisual) {
       if (this.carVisual.propeller) {
-        const spinSpeed = this.runState === 'running' ? 24 : 5;
+        const spinSpeed = this.runState === 'running' ? 18 : 4;
         this.carVisual.propeller.rotation.y += dt * spinSpeed;
       }
       if (this.carVisual.flame && this.carVisual.flame.visible) {
-        const s = 0.85 + Math.sin(this.elapsed * 38) * 0.28;
-        this.carVisual.flame.scale.set(s, 0.9 + Math.cos(this.elapsed * 30) * 0.12, 0.9);
+        const s = 0.85 + Math.sin(this.elapsed * 32) * 0.25;
+        this.carVisual.flame.scale.set(s, 0.9 + Math.cos(this.elapsed * 24) * 0.12, 0.9);
       }
       this.carVisual.sirens.forEach((sMesh, idx) => {
         const mat = sMesh.material as THREE.MeshPhysicalMaterial;
-        mat.emissiveIntensity = Math.sin(this.elapsed * 12 + idx * Math.PI) > 0 ? 1.4 : 0.15;
+        mat.emissiveIntensity = Math.sin(this.elapsed * 10 + idx * Math.PI) > 0 ? 1.4 : 0.15;
       });
     }
 
@@ -1629,26 +1766,26 @@ export class CourseEngine {
       if (slot.hologramGroup.visible) {
         const isHovered = this.hoveredSlotId === slot.def.id;
         slot.holoEdgeMat.color.set(isHovered ? '#ffdd00' : (slot.def.row ?? 0) > 0 ? '#38bdf8' : '#0077dd');
-        slot.holoEdgeMat.opacity = isHovered ? 1 : (slot.def.row ?? 0) > 0 ? 0.55 : 0.95;
+        slot.holoEdgeMat.opacity = isHovered ? 1 : (slot.def.row ?? 0) > 0 ? 0.58 : 0.95;
 
         const star = slot.hologramGroup.getObjectByName('slotStar');
         if (star) {
           star.rotation.y += dt * 2.2;
-          star.position.y = 0.9 + Math.sin(this.elapsed * 3.5) * 0.14;
+          star.position.y = 0.95 + Math.sin(this.elapsed * 4.2) * 0.18;
         }
-        const s = isHovered ? 1.05 : 1 + Math.sin(this.elapsed * 4) * 0.02;
+        const s = isHovered ? 1.06 : 1 + Math.sin(this.elapsed * 4) * 0.025;
         slot.hologramGroup.scale.set(s, s, s);
       }
 
       if (slot.boosterArrows) {
         slot.boosterArrows.forEach((arr, idx) => {
-          const pulse = Math.sin(this.elapsed * 10 - idx * 1.4);
+          const pulse = Math.sin(this.elapsed * 8 - idx * 1.4);
           arr.scale.setScalar(0.92 + Math.max(0, pulse) * 0.25);
         });
       }
 
       if (slot.snapAnimProgress < 1) {
-        slot.snapAnimProgress = Math.min(1, slot.snapAnimProgress + dt * 5.2);
+        slot.snapAnimProgress = Math.min(1, slot.snapAnimProgress + dt * 5.0);
         const t = Math.max(0, slot.snapAnimProgress);
         const dropY = (1 - t) * (1 - t) * 2.0;
         const squash = t < 0.7 ? 1 : 1 + Math.sin(((t - 0.7) / 0.3) * Math.PI) * 0.12;
@@ -1658,23 +1795,28 @@ export class CourseEngine {
     });
 
     if (this.goalFlagMesh) {
-      this.goalFlagMesh.rotation.y = Math.sin(this.elapsed * 3.4) * 0.18;
+      this.goalFlagMesh.rotation.y = Math.sin(this.elapsed * 3.0) * 0.18;
     }
 
     if (this.goalReached) {
       this.goalCelebrationTime += dt;
-      const openT = Math.min(1, this.goalCelebrationTime * 3.5);
+      const openT = Math.min(1, this.goalCelebrationTime * 2.6);
       if (this.goalKusudamaLeft && this.goalKusudamaRight) {
-        this.goalKusudamaLeft.position.x = 0.2 - openT * 0.45;
-        this.goalKusudamaLeft.rotation.z = openT * 0.65;
-        this.goalKusudamaRight.position.x = 0.2 + openT * 0.45;
-        this.goalKusudamaRight.rotation.z = -openT * 0.65;
+        this.goalKusudamaLeft.position.x = 0.2 - openT * 0.52;
+        this.goalKusudamaLeft.rotation.z = openT * 0.72;
+        this.goalKusudamaRight.position.x = 0.2 + openT * 0.52;
+        this.goalKusudamaRight.rotation.z = -openT * 0.72;
+      }
+      // Let the child watch the kusudama burst & confetti for 0.85s before showing the big celebration buttons!
+      if (!this.goalUiNotified && this.goalCelebrationTime >= 0.85) {
+        this.goalUiNotified = true;
+        this.callbacks.onGoalUiReady?.();
       }
     }
 
     for (let i = this.confetti.length - 1; i >= 0; i--) {
       const c = this.confetti[i];
-      c.vel.y -= 8.5 * dt;
+      c.vel.y -= 5.8 * dt;
       c.mesh.position.addScaledVector(c.vel, dt);
       c.mesh.rotation.x += c.rotVel.x * dt;
       c.mesh.rotation.y += c.rotVel.y * dt;
@@ -1686,7 +1828,7 @@ export class CourseEngine {
     }
 
     if (this.runState === 'rewinding') {
-      this.rewindProgress = Math.min(1, this.rewindProgress + dt * 2.1);
+      this.rewindProgress = Math.min(1, this.rewindProgress + dt * 1.8);
       const t = 1 - Math.pow(1 - this.rewindProgress, 3);
 
       if (this.carVisual) {
@@ -1714,23 +1856,34 @@ export class CourseEngine {
       }
     }
 
-    const carX =
-      this.carVisual && Number.isFinite(this.carVisual.root.position.x)
-        ? this.carVisual.root.position.x
-        : this.stage.cameraCenter.x;
-    const isFollowing = this.runState === 'running' || this.runState === 'goal';
-    const desiredCamX =
-      isFollowing && this.carVisual
-        ? THREE.MathUtils.clamp(carX * 0.32 + this.stage.cameraCenter.x * 0.68 - 0.8, -3.5, 4.8)
-        : this.stage.cameraCenter.x - 2.2;
-    if (Number.isFinite(desiredCamX)) {
-      this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, desiredCamX, dt * 3.0);
+    // Dynamic NHK-PythagoraSwitch Camera Director!
+    let targetPose: { pos: THREE.Vector3; look: THREE.Vector3 };
+    if (this.runState === 'goal') {
+      targetPose = this.computeCameraPose(this.stage.goal.x, this.stage.goal.y + 0.8, 'goal');
+    } else if (this.runState === 'running') {
+      if (this.focusPoint) {
+        targetPose = this.computeCameraPose(this.focusPoint.x, this.focusPoint.y, 'contraption');
+      } else {
+        const carX =
+          this.carVisual && Number.isFinite(this.carVisual.root.position.x)
+            ? this.carVisual.root.position.x
+            : this.stage.cameraCenter.x;
+        const carY =
+          this.carVisual && Number.isFinite(this.carVisual.root.position.y)
+            ? THREE.MathUtils.clamp(this.carVisual.root.position.y, -0.5, 3.0)
+            : this.stage.cameraCenter.y;
+        targetPose = this.computeCameraPose(carX + 1.0, carY * 0.55 + 0.4, 'run');
+      }
+    } else {
+      targetPose = this.computeCameraPose(this.editPanX, this.stage.cameraCenter.y, 'edit');
     }
-    this.camera.lookAt(
-      THREE.MathUtils.lerp(this.stage.cameraCenter.x + 0.3, desiredCamX + 1.8, 0.38),
-      this.stage.cameraCenter.y + 0.2,
-      0
-    );
+
+    const lerpSpeed = this.runState === 'editing' ? 6.5 : 3.6;
+    if (Number.isFinite(targetPose.pos.x) && Number.isFinite(targetPose.pos.y) && Number.isFinite(targetPose.pos.z)) {
+      this.camera.position.lerp(targetPose.pos, Math.min(1, dt * lerpSpeed));
+      this.cameraLookTarget.lerp(targetPose.look, Math.min(1, dt * lerpSpeed));
+    }
+    this.camera.lookAt(this.cameraLookTarget);
   }
 
   private loop = () => {

@@ -108,6 +108,7 @@ export const App: React.FC = () => {
   const [sandboxSlots, setSandboxSlots] = useState<Record<string, SlotPartType | null>>(loadSavedSandbox);
   const [presetIdx, setPresetIdx] = useState(0);
   const [runState, setRunState] = useState<CourseRunState>('editing');
+  const [showGoalUi, setShowGoalUi] = useState(false);
   const [showStageMap, setShowStageMap] = useState(false);
   const [garageTab, setGarageTab] = useState<GarageTab>('body');
   const [muted, setMuted] = useState(false);
@@ -131,7 +132,10 @@ export const App: React.FC = () => {
       stageToLoad,
       carConfig,
       {
-        onRunStateChange: (next) => setRunState(next),
+        onRunStateChange: (next) => {
+          setRunState(next);
+          if (next !== 'goal') setShowGoalUi(false);
+        },
         onSlotsChange: (slots) => {
           setPlacedSlots(slots);
           if (isSandboxMode) {
@@ -145,6 +149,9 @@ export const App: React.FC = () => {
         },
         onGoalReached: (id) => {
           setClearedStages((prev) => ({ ...prev, [id]: true }));
+        },
+        onGoalUiReady: () => {
+          setShowGoalUi(true);
         }
       },
       initialSlots
@@ -532,7 +539,7 @@ export const App: React.FC = () => {
         </div>
 
         <button
-          className="lego-btn dome-btn p-green"
+          className="lego-btn dome-btn garage-dome-btn p-green"
           onClick={() => {
             soundEngine.unlock();
             soundEngine.playLaunch();
@@ -694,6 +701,36 @@ export const App: React.FC = () => {
         </button>
       </div>
 
+      {/* Portrait Smartphone Left / Right Camera Pan Buttons while editing */}
+      {runState === 'editing' && (
+        <>
+          <button
+            className="lego-btn pan-btn pan-btn-left p-blue"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundEngine.playSnap(0);
+              courseEngineRef.current?.panCamera(-4.2);
+            }}
+            aria-label="ひだりをみる"
+          >
+            <IconBack />
+          </button>
+          <button
+            className="lego-btn pan-btn pan-btn-right p-blue"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundEngine.playSnap(2);
+              courseEngineRef.current?.panCamera(4.2);
+            }}
+            aria-label="みぎをみる"
+          >
+            <svg width="56%" height="56%" viewBox="0 0 32 32" fill="none">
+              <path d="M11 7L21 16L11 25" stroke="#ffffff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </>
+      )}
+
       {/* Bottom LEGO Builder Dock (8 Contraption Parts + Eraser!) */}
       <div className={`parts-dock ${runState !== 'editing' ? 'dimmed' : ''}`}>
         {BUILDER_TOOLS.map((tool) => (
@@ -727,8 +764,8 @@ export const App: React.FC = () => {
         <span className="space-key-hint">SPACE</span>
       </button>
 
-      {/* Goal Celebration Overlay */}
-      {runState === 'goal' && (
+      {/* Goal Celebration Overlay (waits 0.85s so child sees kusudama burst clearly!) */}
+      {runState === 'goal' && showGoalUi && (
         <div className="goal-overlay">
           <div className="goal-stars-row">
             <IconStar filled size="44px" />
