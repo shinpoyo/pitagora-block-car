@@ -258,59 +258,114 @@ export const IconSlotPart: React.FC<{ part: BuilderToolType }> = ({ part }) => {
 export const IconCarBody: React.FC<{ body: CarBodyType }> = ({ body }) => {
   if (body === 'fire') {
     return (
-      <svg width="76%" height="68%" viewBox="0 0 60 40">
-        <rect x="6" y="12" width="46" height="18" rx="4" fill="#ef4444" stroke="#991b1b" strokeWidth="2" />
-        <rect x="8" y="21" width="42" height="4" fill="#ffffff" />
-        <rect x="36" y="15" width="12" height="8" rx="2" fill="#bae6fd" />
-        <rect x="38" y="7" width="8" height="5" rx="1.5" fill="#2563eb" />
-        <circle cx="17" cy="31" r="6" fill="#1e293b" />
-        <circle cx="43" cy="31" r="6" fill="#1e293b" />
+      <svg width="82%" height="74%" viewBox="0 0 68 44">
+        {/* Red fire truck tall cab & rear box */}
+        <rect x="6" y="12" width="32" height="20" rx="3" fill="#e11d1d" stroke="#991b1b" strokeWidth="1.8" />
+        <rect x="38" y="10" width="22" height="22" rx="3.5" fill="#ef4444" stroke="#991b1b" strokeWidth="1.8" />
+        {/* Iconic silver corrugated shutter door */}
+        <rect x="11" y="15" width="22" height="11" rx="1.5" fill="#cbd5e1" stroke="#475569" strokeWidth="1.2" />
+        <line x1="12" y1="18.5" x2="32" y2="18.5" stroke="#64748b" strokeWidth="1.1" />
+        <line x1="12" y1="22" x2="32" y2="22" stroke="#64748b" strokeWidth="1.1" />
+        {/* White & yellow stripe + windshield + red/blue lightbar + chrome bumper */}
+        <rect x="7" y="27" width="52" height="3" fill="#ffffff" />
+        <rect x="44" y="13" width="13" height="9" rx="2" fill="#bae6fd" stroke="#0284c7" strokeWidth="1.2" />
+        <rect x="44" y="6" width="6" height="4.5" rx="1.2" fill="#2563eb" />
+        <rect x="50" y="6" width="6" height="4.5" rx="1.2" fill="#ef4444" />
+        <rect x="58" y="26" width="5" height="6" rx="1.5" fill="#e2e8f0" stroke="#64748b" strokeWidth="1.1" />
+        <rect x="57" y="21" width="4" height="4" rx="1" fill="#fef08a" />
+        {/* Wheels */}
+        <circle cx="19" cy="34" r="6" fill="#1e293b" />
+        <circle cx="19" cy="34" r="2.8" fill="#ffd018" />
+        <circle cx="49" cy="34" r="6" fill="#1e293b" />
+        <circle cx="49" cy="34" r="2.8" fill="#ffd018" />
       </svg>
     );
   }
   if (body === 'police') {
     return (
-      <svg width="76%" height="68%" viewBox="0 0 60 40">
-        <rect x="6" y="18" width="48" height="12" rx="4" fill="#1e293b" />
-        <rect x="14" y="11" width="30" height="10" rx="3" fill="#ffffff" stroke="#64748b" strokeWidth="1.6" />
-        <rect x="24" y="6" width="6" height="5" rx="1" fill="#ef4444" />
-        <rect x="30" y="6" width="6" height="5" rx="1" fill="#2563eb" />
-        <circle cx="17" cy="31" r="6" fill="#1e293b" />
-        <circle cx="43" cy="31" r="6" fill="#1e293b" />
+      <svg width="82%" height="74%" viewBox="0 0 68 44">
+        {/* Classic Japanese Panda Patoka silhouette */}
+        <rect x="5" y="21" width="56" height="11" rx="3.5" fill="#1e293b" />
+        <rect x="17" y="18" width="28" height="14" rx="2" fill="#ffffff" stroke="#64748b" strokeWidth="1.3" />
+        <path d="M19,19 L25,11 L43,11 L49,19 Z" fill="#ffffff" stroke="#64748b" strokeWidth="1.5" />
+        <path d="M23,18 L27,13 L41,13 L45,18 Z" fill="#bae6fd" />
+        {/* Golden star emblem on white door + front push-bar */}
+        <circle cx="32" cy="25" r="3.4" fill="#f59e0b" />
+        <rect x="60" y="21" width="3.5" height="10" rx="1.2" fill="#0f172a" />
+        <rect x="57" y="22" width="3.5" height="4" rx="1" fill="#fef08a" />
+        {/* Big twin red & blue lightbar */}
+        <rect x="27" y="6" width="7" height="5" rx="1.4" fill="#ef4444" />
+        <rect x="34" y="6" width="7" height="5" rx="1.4" fill="#2563eb" />
+        <circle cx="18" cy="34" r="6" fill="#1e293b" />
+        <circle cx="18" cy="34" r="2.8" fill="#e2e8f0" />
+        <circle cx="50" cy="34" r="6" fill="#1e293b" />
+        <circle cx="50" cy="34" r="2.8" fill="#e2e8f0" />
       </svg>
     );
   }
   if (body === 'racer') {
     return (
-      <svg width="76%" height="68%" viewBox="0 0 60 40">
-        <polygon points="6,29 12,18 28,14 54,22 54,30 6,30" fill="#1d7ef0" stroke="#1e40af" strokeWidth="1.8" />
-        <rect x="10" y="23" width="40" height="3.5" fill="#ffd018" />
-        <polygon points="6,18 14,18 10,11 4,11" fill="#ffd018" />
-        <circle cx="17" cy="31" r="6" fill="#1e293b" />
-        <circle cx="43" cy="31" r="6" fill="#1e293b" />
+      <svg width="84%" height="74%" viewBox="0 0 68 44">
+        {/* High GT Rear Wing Spoiler */}
+        <rect x="8" y="13" width="3.5" height="9" fill="#1e293b" />
+        <rect x="4" y="10" width="13" height="4.5" rx="2" fill="#ffd018" stroke="#b45309" strokeWidth="1.2" />
+        {/* Sleek Wedge GT Body + Yellow Stripes */}
+        <path d="M8,32 L11,20 L27,19 L40,14 L62,23 L62,32 Z" fill="#1d7ef0" stroke="#1e40af" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M12,26 L61,26 L61,29 L12,29 Z" fill="#ffd018" />
+        <path d="M27,19 L39,15 L44,21 L27,21 Z" fill="#bae6fd" />
+        <rect x="56" y="22" width="5" height="3.5" rx="1" fill="#fef08a" />
+        {/* Wheels */}
+        <circle cx="19" cy="34" r="6" fill="#1e293b" />
+        <circle cx="19" cy="34" r="3" fill="#ffd018" />
+        <circle cx="49" cy="34" r="6" fill="#1e293b" />
+        <circle cx="49" cy="34" r="3" fill="#ffd018" />
       </svg>
     );
   }
   if (body === 'shinkansen') {
     return (
-      <svg width="80%" height="68%" viewBox="0 0 64 40">
-        <path d="M4,14 L46,14 Q58,14 61,28 L4,28 Z" fill="#f8fafc" stroke="#64748b" strokeWidth="1.8" />
-        <rect x="6" y="22" width="52" height="4" fill="#1d7ef0" />
-        <rect x="12" y="17" width="8" height="4" rx="1" fill="#38bdf8" />
-        <rect x="24" y="17" width="8" height="4" rx="1" fill="#38bdf8" />
-        <rect x="36" y="17" width="8" height="4" rx="1" fill="#38bdf8" />
-        <circle cx="16" cy="31" r="5" fill="#475569" />
-        <circle cx="46" cy="31" r="5" fill="#475569" />
+      <svg width="86%" height="74%" viewBox="0 0 72 44">
+        {/* Roof Pantograph */}
+        <polyline points="17,14 21,9 25,14" fill="none" stroke="#64748b" strokeWidth="2" strokeLinejoin="round" />
+        <line x1="15" y1="9" x2="27" y2="9" stroke="#94a3b8" strokeWidth="2.4" strokeLinecap="round" />
+        {/* Streamlined N700S Bullet Nose Body */}
+        <path d="M4,14 L46,14 Q62,14 68,28 L68,32 L4,32 Z" fill="#f8fafc" stroke="#64748b" strokeWidth="1.8" strokeLinejoin="round" />
+        {/* Double Blue Aero Stripes */}
+        <rect x="5" y="24" width="60" height="3.5" fill="#1d7ef0" />
+        <rect x="5" y="28.5" width="58" height="1.6" fill="#38bdf8" />
+        {/* Passenger Windows + Cockpit Canopy + Headlight */}
+        <rect x="10" y="17.5" width="7" height="4.5" rx="1" fill="#1e3a5f" />
+        <rect x="20" y="17.5" width="7" height="4.5" rx="1" fill="#1e3a5f" />
+        <rect x="30" y="17.5" width="7" height="4.5" rx="1" fill="#1e3a5f" />
+        <path d="M42,16.5 L53,17.5 L57,22 L42,22 Z" fill="#38bdf8" />
+        <rect x="61" y="25" width="4.5" height="2.8" rx="1" fill="#fef08a" />
+        <circle cx="18" cy="34" r="5" fill="#475569" />
+        <circle cx="18" cy="34" r="2.2" fill="#e2e8f0" />
+        <circle cx="52" cy="34" r="5" fill="#475569" />
+        <circle cx="52" cy="34" r="2.2" fill="#e2e8f0" />
       </svg>
     );
   }
   return (
-    <svg width="76%" height="68%" viewBox="0 0 60 40">
-      <polygon points="6,11 35,11 33,27 9,27" fill="#ffd018" stroke="#b45309" strokeWidth="1.8" />
-      <rect x="35" y="14" width="19" height="16" rx="3" fill="#ff7a14" stroke="#9a3412" strokeWidth="1.8" />
-      <rect x="40" y="17" width="10" height="7" rx="1.5" fill="#bae6fd" />
-      <circle cx="17" cy="31" r="6.5" fill="#1e293b" />
-      <circle cx="44" cy="31" r="6.5" fill="#1e293b" />
+    <svg width="82%" height="74%" viewBox="0 0 68 44">
+      {/* Colorful LEGO bricks piled in dump bed */}
+      <rect x="11" y="8" width="9" height="6" rx="1.5" fill="#ef4444" />
+      <rect x="20" y="7" width="9" height="7" rx="1.5" fill="#3b82f6" />
+      <rect x="28" y="9" width="8" height="5" rx="1.5" fill="#22c55e" />
+      {/* Ribbed Yellow Tipper Dump Bed + Cab Guard Visor */}
+      <polygon points="5,13 38,13 36,30 10,30" fill="#ffd018" stroke="#b45309" strokeWidth="1.8" strokeLinejoin="round" />
+      <rect x="34" y="11" width="12" height="3.5" rx="1.5" fill="#f97316" />
+      <line x1="15" y1="14" x2="16" y2="29" stroke="#f97316" strokeWidth="2.4" />
+      <line x1="25" y1="14" x2="25" y2="29" stroke="#f97316" strokeWidth="2.4" />
+      {/* Construction Cab + Beacon + Exhaust Stack + Hazard Bumper */}
+      <rect x="38" y="15" width="21" height="16" rx="3" fill="#ffd018" stroke="#b45309" strokeWidth="1.8" />
+      <rect x="45" y="18" width="11" height="7" rx="1.5" fill="#bae6fd" stroke="#0284c7" strokeWidth="1.1" />
+      <rect x="49" y="11" width="5" height="4" rx="1.5" fill="#f97316" />
+      <rect x="58" y="26" width="5" height="5" rx="1.2" fill="#1e293b" />
+      <circle cx="19" cy="34" r="6.5" fill="#1e293b" />
+      <circle cx="19" cy="34" r="3" fill="#ffd018" />
+      <circle cx="49" cy="34" r="6.5" fill="#1e293b" />
+      <circle cx="49" cy="34" r="3" fill="#ffd018" />
     </svg>
   );
 };

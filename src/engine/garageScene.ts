@@ -30,7 +30,7 @@ export class GarageSceneEngine {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private snapAnim = 1;
-  private userYaw = 0.48;
+  private userYaw = -0.62;
   private isDragging = false;
   private lastPointerX = 0;
   private resizeObserver: ResizeObserver;
@@ -255,7 +255,7 @@ export class GarageSceneEngine {
     this.elapsed += dt;
 
     if (!this.isDragging) {
-      this.userYaw += dt * 0.36;
+      this.userYaw += dt * 0.24;
     }
     this.turntable.rotation.y = this.userYaw;
 
