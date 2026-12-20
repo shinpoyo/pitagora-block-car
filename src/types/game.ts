@@ -103,4 +103,17 @@ export interface StageDefinition {
   cameraDistance: number;
 }
 
-export type CourseRunState = 'editing' | 'running' | 'rewinding' | 'goal';
+export type CourseRunState = 'editing' | 'running' | 'rewinding' | 'rescuing' | 'goal';
+
+export interface CourseHudTelemetry {
+  panNorm: number;
+  viewportSpanNorm: number;
+  carNorm: number;
+  slots: {
+    id: string;
+    norm: number;
+    row: number;
+    filled: boolean;
+    recommended: boolean;
+  }[];
+}

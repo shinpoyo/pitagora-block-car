@@ -371,9 +371,174 @@ html, body, #root {
 }
 
 .parts-dock.dimmed {
-  opacity: 0.35;
+  opacity: 0;
   pointer-events: none;
-  transform: translateY(10px);
+  transform: translateY(28px);
+}
+
+/* Bouncy Tap-to-Action Toy Button while Running! */
+.run-action-btn {
+  position: absolute;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: clamp(74px, 10cqi, 104px);
+  height: clamp(74px, 10cqi, 104px);
+  border-radius: 50%;
+  border: 5px solid #ffffff;
+  z-index: 13;
+  animation: actionGlow 1.3s ease-in-out infinite;
+}
+
+.run-action-btn:hover {
+  transform: translateX(-50%) translateY(-2px) scale(1.05);
+}
+
+.run-action-btn:active {
+  transform: translateX(-50%) translateY(4px) scale(0.95);
+}
+
+.run-action-spark {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ff5454, #dc2626);
+  border: 2.5px solid #ffffff;
+  color: #fff06b;
+  font-size: 15px;
+  line-height: 23px;
+  text-align: center;
+  box-shadow: 0 3px 6px rgba(15, 23, 42, 0.35);
+  pointer-events: none;
+  animation: sparkHop 1.1s ease-in-out infinite;
+}
+
+@keyframes actionGlow {
+  0%, 100% {
+    box-shadow:
+      inset 0 3px 2px rgba(255, 255, 255, 0.75),
+      inset 0 -4px 4px rgba(130, 80, 0, 0.3),
+      0 6px 0 #a36a00,
+      0 0 0 0 rgba(255, 238, 88, 0.9),
+      0 11px 20px rgba(15, 23, 42, 0.38);
+  }
+  50% {
+    box-shadow:
+      inset 0 3px 2px rgba(255, 255, 255, 0.75),
+      inset 0 -4px 4px rgba(130, 80, 0, 0.3),
+      0 6px 0 #a36a00,
+      0 0 0 12px rgba(255, 238, 88, 0),
+      0 11px 20px rgba(15, 23, 42, 0.38);
+  }
+}
+
+@keyframes sparkHop {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.18) rotate(14deg); }
+}
+
+/* Portrait Smartphone Course Minimap Scrubber Bar */
+.course-minimap {
+  display: none;
+  position: absolute;
+  top: calc(116px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(84vw, 310px);
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(219, 234, 254, 0.92));
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 0 rgba(29, 78, 216, 0.45), 0 8px 16px rgba(15, 23, 42, 0.22);
+  z-index: 10;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.minimap-track-line {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 50%;
+  height: 5px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.25);
+}
+
+.minimap-viewport-box {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.28);
+  border: 2px solid #0284c7;
+  pointer-events: none;
+  transition: left 0.08s linear;
+}
+
+.minimap-slot-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.minimap-slot-dot.upper {
+  top: 30%;
+  width: 8px;
+  height: 8px;
+}
+
+.minimap-slot-dot.filled {
+  background: #22c55e;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.35);
+}
+
+.minimap-slot-dot.empty {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px dashed #0284c7;
+}
+
+.minimap-slot-dot.missing-req {
+  background: #fb923c;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.45);
+}
+
+.minimap-car-dot {
+  position: absolute;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ff5454, #dc2626);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.42);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.minimap-goal-flag {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: repeating-conic-gradient(#1e293b 0% 25%, #ffffff 0% 50%) 50% / 6px 6px;
+  border: 1.5px solid #1e293b;
+  pointer-events: none;
 }
 
 .part-card {
@@ -664,9 +829,13 @@ html, body, #root {
     display: inline-flex;
   }
 
+  .course-minimap {
+    display: block;
+  }
+
   /* Keep top bar clean without overlapping on narrow portrait phones */
   .hud-top-center {
-    top: calc(70px + env(safe-area-inset-top, 0px));
+    top: calc(68px + env(safe-area-inset-top, 0px));
   }
 
   .hud-top-left,
@@ -707,6 +876,12 @@ html, body, #root {
     height: 82px;
     right: calc(14px + env(safe-area-inset-right, 0px));
     bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .run-action-btn {
+    width: 86px;
+    height: 86px;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Garage portrait polish: horizontal tabs at top so 3D car has ZERO UI overlap! */

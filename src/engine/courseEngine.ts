@@ -3,6 +3,7 @@ import Matter from 'matter-js';
 import {
   BuilderToolType,
   CarConfig,
+  CourseHudTelemetry,
   CourseRunState,
   SlotPartType,
   StageDefinition,
@@ -127,11 +128,24 @@ interface ConfettiPiece {
   life: number;
 }
 
+interface FxParticle {
+  mesh: THREE.Object3D;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  gravity: number;
+  age: number;
+  maxLife: number;
+  bounceFloor: boolean;
+  scaleEnd?: number;
+  initScale: number;
+}
+
 export interface CourseCallbacks {
   onRunStateChange: (state: CourseRunState) => void;
   onSlotsChange: (slots: Record<string, SlotPartType | null>) => void;
   onGoalReached: (stageId: number) => void;
   onGoalUiReady?: () => void;
+  onHudUpdate?: (telemetry: CourseHudTelemetry) => void;
 }
 
 export class CourseEngine {
@@ -158,6 +172,34 @@ export class CourseEngine {
   private towerBricks: DynamicPiece[] = [];
   private xylophoneKeys: XylophoneKeyRuntime[] = [];
   private confetti: ConfettiPiece[] = [];
+  private fxParticles: FxParticle[] = [];
+  private routePreviewGroup = new THREE.Group();
+  private routeDots: { mesh: THREE.Mesh; isGap: boolean; index: number }[] = [];
+
+  // Tap-to-Action & Distinct Vehicle Animation States!
+  private actionCooldown = 0;
+  private sirenBoostTimer = 0;
+  private bladeSwingTimer = 0;
+  private dumpTiltTimer = 0;
+  private dumpGoalSpilled = false;
+  private ladderTarget = 0;
+  private ladderExtendAmount = 0;
+  private propellerBoostTimer = 0;
+  private rocketTrailAccum = 0;
+  private carHappyHopTimer = 0;
+
+  // Cheerful Balloon Rescue States!
+  private stuckOrFallenTimer = 0;
+  private oopsPlayed = false;
+  private rescueProgress = 0;
+  private rescueStartPos = new THREE.Vector3();
+  private rescueStartRot = 0;
+  private rescueBalloonsGroup: THREE.Group | null = null;
+  private rescueFallX: number | null = null;
+
+  // Minimap HUD telemetry throttle
+  private lastHudEmitKey = '';
+
   private goalKusudamaLeft: THREE.Object3D | null = null;
   private goalKusudamaRight: THREE.Object3D | null = null;
   private goalFlagMesh: THREE.Object3D | null = null;
@@ -245,6 +287,98 @@ export class CourseEngine {
   public panCamera(deltaX: number) {
     if (this.runState !== 'editing') return;
     this.editPanX = THREE.MathUtils.clamp(this.editPanX + deltaX, -7.8, 9.2);
+    this.emitHudTelemetry(true);
+  }
+
+  /** Jump edit camera directly from the portrait minimap scrubber (0..1 across course span) */
+  public setPanNormalized(norm: number) {
+    if (this.runState !== 'editing') return;
+    const clamped = THREE.MathUtils.clamp(norm, 0, 1);
+    const minX = -7.8;
+    const maxX = 9.2;
+    this.editPanX = minX + clamped * (maxX - minX);
+    this.emitHudTelemetry(true);
+  }
+
+  /**
+   * 4-Year-Old Tap-to-Action while running!
+   * Tapping anywhere on the 3D scene triggers the chosen car & gadget's playful special move + sound!
+   */
+  public triggerTapAction() {
+    soundEngine.unlock();
+    if (this.runState !== 'running' || !this.carBody || !this.carVisual) return;
+    if (this.actionCooldown > 0) return;
+
+    this.actionCooldown = 0.42;
+    const carPos = this.carVisual.root.position.clone();
+    const canApplyPhysics = this.waitForContraptionTimer <= 0 && !this.goalReached;
+    const vel = this.carBody.velocity;
+
+    // 1. Playful glowing tap ring bursting from the car so the child immediately sees their tap worked!
+    this.spawnTapRing(carPos.x, carPos.y + 0.5, LEGO_COLORS.yellow);
+
+    // 2. Vehicle Body Signature Action!
+    if (this.carConfig.body === 'fire') {
+      soundEngine.playFireWater();
+      this.sirenBoostTimer = 1.1;
+      this.spawnWaterSpray(carPos.x + 1.05, carPos.y + 0.95);
+      if (canApplyPhysics) {
+        Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x, 3.8), y: Math.min(vel.y, -0.6) });
+      }
+    } else if (this.carConfig.body === 'police') {
+      soundEngine.playPoliceSiren();
+      this.sirenBoostTimer = 1.4;
+      this.spawnStarBurst(carPos.x, carPos.y + 1.1, [LEGO_COLORS.red, LEGO_COLORS.blue, LEGO_COLORS.white], 10);
+      if (canApplyPhysics) {
+        Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x + 0.8, 4.3), y: vel.y });
+      }
+    } else if (this.carConfig.body === 'racer') {
+      soundEngine.playBoost();
+      this.spawnStarBurst(carPos.x - 1.2, carPos.y + 0.4, [LEGO_COLORS.yellow, LEGO_COLORS.orange, LEGO_COLORS.cyanGlow], 12);
+      if (canApplyPhysics) {
+        Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x + 1.1, 4.9), y: vel.y });
+      }
+    } else if (this.carConfig.body === 'shinkansen') {
+      soundEngine.playShinkansenHorn();
+      this.spawnSpeedWaves(carPos.x - 1.1, carPos.y + 0.45);
+      if (canApplyPhysics) {
+        Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x + 0.9, 4.8), y: vel.y });
+      }
+    } else if (this.carConfig.body === 'dump') {
+      soundEngine.playDumpTip();
+      this.dumpTiltTimer = 0.85;
+      this.spawnDumpBricks(carPos.x - 1.15, carPos.y + 0.85, 6);
+    }
+
+    // 3. Swappable Gadget Bonus Action!
+    if (this.carConfig.gadget === 'rocket') {
+      soundEngine.playRocket();
+      this.spawnFlameBurst(carPos.x - 1.65, carPos.y + 0.5, 10);
+      if (canApplyPhysics) {
+        Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x + 0.85, 4.8), y: vel.y });
+      }
+    } else if (this.carConfig.gadget === 'propeller') {
+      soundEngine.playPropellerHover();
+      this.propellerBoostTimer = 0.8;
+      this.spawnStarBurst(carPos.x, carPos.y + 1.55, [LEGO_COLORS.cyanGlow, LEGO_COLORS.white], 8);
+      if (canApplyPhysics) {
+        Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x, 3.6), y: Math.min(vel.y, -4.1) });
+      }
+    } else if (this.carConfig.gadget === 'blade') {
+      soundEngine.playBladeSmash();
+      this.bladeSwingTimer = 0.55;
+      this.spawnStarBurst(carPos.x + 1.55, carPos.y + 0.25, [LEGO_COLORS.yellow, LEGO_COLORS.orange], 9);
+      this.scatterTowersNear(carPos.x + 1.4, carPos.y, 2.8, 1.8);
+    } else if (this.carConfig.gadget === 'ladder') {
+      soundEngine.playLadderExtend();
+      this.ladderTarget = this.ladderTarget > 0.5 ? 0 : 1;
+      this.spawnStarBurst(carPos.x + 0.2, carPos.y + 1.7, [LEGO_COLORS.yellow, LEGO_COLORS.white], 8);
+    }
+
+    // Playful wheelie tilt for mix wheels!
+    if (this.carConfig.wheel === 'mix' && canApplyPhysics) {
+      Matter.Body.setAngularVelocity(this.carBody, -0.09);
+    }
   }
 
   /** Friendly helper for 4-year-olds: tapping a part in non-sandbox stages with only 1 empty required slot auto-fills it */
@@ -309,6 +443,45 @@ export class CourseEngine {
       map[s.def.id] = s.placedPart;
     });
     this.callbacks.onSlotsChange(map);
+    this.rebuildRoutePreview();
+    this.emitHudTelemetry(true);
+  }
+
+  private emitHudTelemetry(force = false) {
+    if (!this.callbacks.onHudUpdate) return;
+    const minX = this.stage.carStart.x - 1.0;
+    const maxX = this.stage.goal.x + 1.0;
+    const span = Math.max(1, maxX - minX);
+    const toNorm = (x: number) => THREE.MathUtils.clamp((x - minX) / span, 0, 1);
+
+    const focusX =
+      this.runState === 'editing'
+        ? this.editPanX
+        : this.cameraLookTarget.x;
+    const panNorm = toNorm(focusX);
+    const carX = this.carVisual ? this.carVisual.root.position.x : this.stage.carStart.x;
+    const carNorm = toNorm(carX);
+    const viewportSpanNorm = this.isPortraitMode() ? 0.34 : 0.72;
+
+    const slotSig = this.slots.map((s) => (s.placedPart ? '1' : '0')).join('');
+    const key = `${Math.round(panNorm * 80)}|${Math.round(carNorm * 80)}|${slotSig}|${this.runState}`;
+    if (!force && key === this.lastHudEmitKey) return;
+    this.lastHudEmitKey = key;
+
+    this.callbacks.onHudUpdate({
+      panNorm,
+      viewportSpanNorm,
+      carNorm,
+      slots: this.slots
+        .filter((s) => (s.def.row ?? 0) === 0 || Boolean(s.placedPart))
+        .map((s) => ({
+          id: s.def.id,
+          norm: toNorm(s.def.x),
+          row: s.def.row ?? 0,
+          filled: Boolean(s.placedPart),
+          recommended: Boolean(s.def.recommended)
+        }))
+    });
   }
 
   private isPortraitMode(): boolean {
@@ -384,6 +557,12 @@ export class CourseEngine {
     this.towerBricks = [];
     this.xylophoneKeys = [];
     this.confetti = [];
+    this.fxParticles = [];
+    this.routeDots = [];
+    while (this.routePreviewGroup.children.length > 0) {
+      this.routePreviewGroup.remove(this.routePreviewGroup.children[0]);
+    }
+    this.rescueBalloonsGroup = null;
     this.carBody = null;
     this.carVisual = null;
     this.goalKusudamaLeft = null;
@@ -395,6 +574,21 @@ export class CourseEngine {
     this.waitForContraptionTimer = 0;
     this.focusPoint = null;
     this.crashSlowMoTimer = 0;
+    this.actionCooldown = 0;
+    this.sirenBoostTimer = 0;
+    this.bladeSwingTimer = 0;
+    this.dumpTiltTimer = 0;
+    this.dumpGoalSpilled = false;
+    this.ladderTarget = 0;
+    this.ladderExtendAmount = 0;
+    this.propellerBoostTimer = 0;
+    this.rocketTrailAccum = 0;
+    this.carHappyHopTimer = 0;
+    this.stuckOrFallenTimer = 0;
+    this.oopsPlayed = false;
+    this.rescueProgress = 0;
+    this.rescueFallX = null;
+    this.lastHudEmitKey = '';
   }
 
   private buildStage(stage: StageDefinition, savedSlots?: Record<string, SlotPartType | null>) {
@@ -766,7 +960,10 @@ export class CourseEngine {
     // 8. Checkered Flag Arch & Golden Kusudama Goal
     this.buildGoalArch(stage.goal.x, stage.goal.y);
 
-    // 9. Build Player's Custom 3D LEGO Vehicle
+    // 9. Predicted Route Dotted Preview Group (visible while editing!)
+    this.stageRoot.add(this.routePreviewGroup);
+
+    // 10. Build Player's Custom 3D LEGO Vehicle
     this.rebuildCar();
     this.emitSlots();
   }
@@ -1172,13 +1369,15 @@ export class CourseEngine {
 
     if (withFeedback) {
       soundEngine.playSnap((slot.def.col ?? 0) + (slot.def.row ?? 0) * 3);
+      this.spawnStarBurst(slot.def.x, slot.def.y + 0.65, [LEGO_COLORS.yellow, LEGO_COLORS.orange, LEGO_COLORS.cyanGlow, LEGO_COLORS.lime], 9);
+      this.carHappyHopTimer = 0.52;
       this.emitSlots();
     }
   }
 
   public launch() {
     soundEngine.unlock();
-    if (this.runState === 'running' || this.runState === 'rewinding') return;
+    if (this.runState === 'running' || this.runState === 'rewinding' || this.runState === 'rescuing') return;
     if (this.runState === 'goal') {
       this.rewind();
       return;
@@ -1186,7 +1385,13 @@ export class CourseEngine {
     if (!this.carBody) return;
 
     this.setRunState('running');
-    soundEngine.playLaunch();
+    this.routePreviewGroup.visible = false;
+    this.stuckOrFallenTimer = 0;
+    this.oopsPlayed = false;
+    this.dumpGoalSpilled = false;
+    this.ladderTarget = 0;
+    this.sirenBoostTimer = this.carConfig.body === 'police' || this.carConfig.body === 'fire' ? 0.9 : 0;
+    soundEngine.playVehicleLaunch(this.carConfig.body);
 
     this.slots.forEach((s) => {
       if (!s.placedPart) s.hologramGroup.visible = false;
@@ -1199,6 +1404,7 @@ export class CourseEngine {
 
     if (this.carConfig.gadget === 'rocket' && this.carVisual?.flame) {
       this.carVisual.flame.visible = true;
+      this.spawnFlameBurst(this.stage.carStart.x - 1.5, this.stage.carStart.y + 0.4, 8);
       if (!this.rocketSoundPlayed) {
         this.rocketSoundPlayed = true;
         setTimeout(() => soundEngine.playRocket(), 350);
@@ -1208,7 +1414,7 @@ export class CourseEngine {
 
   public rewind() {
     soundEngine.unlock();
-    if (this.runState === 'editing' || this.runState === 'rewinding') return;
+    if (this.runState === 'editing' || this.runState === 'rewinding' || this.runState === 'rescuing') return;
     soundEngine.playRewind();
 
     if (this.carBody && this.carVisual) {
@@ -1240,6 +1446,18 @@ export class CourseEngine {
       this.carVisual.root.position.set(this.stage.carStart.x, this.stage.carStart.y, 0);
       this.carVisual.root.rotation.set(0, 0, 0);
       if (this.carVisual.flame) this.carVisual.flame.visible = false;
+      if (this.carVisual.dumpBedPivot) this.carVisual.dumpBedPivot.rotation.z = 0;
+      if (this.carVisual.dumpCargoMeshes) {
+        this.carVisual.dumpCargoMeshes.forEach((m) => (m.visible = true));
+      }
+      if (this.carVisual.bladePivot) this.carVisual.bladePivot.rotation.z = 0;
+      if (this.carVisual.ladderPivot) this.carVisual.ladderPivot.rotation.z = 0.16;
+      if (this.carVisual.ladderExt) this.carVisual.ladderExt.position.x = 0.15;
+    }
+
+    if (this.rescueBalloonsGroup) {
+      this.stageRoot.remove(this.rescueBalloonsGroup);
+      this.rescueBalloonsGroup = null;
     }
 
     this.switches.forEach((sw) => {
@@ -1301,6 +1519,8 @@ export class CourseEngine {
 
     this.confetti.forEach((c) => this.stageRoot.remove(c.mesh));
     this.confetti = [];
+    this.fxParticles.forEach((p) => this.stageRoot.remove(p.mesh));
+    this.fxParticles = [];
 
     if (this.goalKusudamaLeft && this.goalKusudamaRight) {
       this.goalKusudamaLeft.position.set(0.2, 2.55, 0);
@@ -1317,7 +1537,31 @@ export class CourseEngine {
     this.crashSlowMoTimer = 0;
     this.rocketSoundPlayed = false;
     this.lastCrashSoundAt = -1;
+    this.actionCooldown = 0;
+    this.sirenBoostTimer = 0;
+    this.bladeSwingTimer = 0;
+    this.dumpTiltTimer = 0;
+    this.dumpGoalSpilled = false;
+    this.ladderTarget = 0;
+    this.ladderExtendAmount = 0;
+    this.propellerBoostTimer = 0;
+    this.stuckOrFallenTimer = 0;
+    this.oopsPlayed = false;
+    this.rescueProgress = 0;
+    this.routePreviewGroup.visible = true;
     this.setRunState('editing');
+
+    // If returning from a Balloon Rescue, gently focus camera on the nearest empty slot where the car fell!
+    if (this.rescueFallX !== null) {
+      const nearestEmpty = this.slots
+        .filter((s) => !s.placedPart && (s.def.row ?? 0) === 0)
+        .sort((a, b) => Math.abs(a.def.x - this.rescueFallX!) - Math.abs(b.def.x - this.rescueFallX!))[0];
+      if (nearestEmpty) {
+        this.editPanX = THREE.MathUtils.clamp(nearestEmpty.def.x, -7.8, 9.2);
+      }
+      this.rescueFallX = null;
+    }
+    this.emitHudTelemetry(true);
   }
 
   private syncDrawbridgePhysics(db: DrawbridgeRuntime) {
@@ -1361,6 +1605,397 @@ export class CourseEngine {
     }
   }
 
+  private spawnFx(
+    mesh: THREE.Object3D,
+    vel: THREE.Vector3,
+    rotVel: THREE.Vector3,
+    gravity: number,
+    maxLife: number,
+    bounceFloor = false,
+    scaleEnd?: number
+  ) {
+    this.stageRoot.add(mesh);
+    this.fxParticles.push({
+      mesh,
+      vel,
+      rotVel,
+      gravity,
+      age: 0,
+      maxLife,
+      bounceFloor,
+      scaleEnd,
+      initScale: mesh.scale.x
+    });
+  }
+
+  private spawnTapRing(x: number, y: number, color: string) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.48, 0.08, 10, 24),
+      getPlasticMaterial(color, {
+        transparent: true,
+        opacity: 0.85,
+        emissive: color,
+        emissiveIntensity: 1.1
+      })
+    );
+    ring.position.set(x, y, 0.55);
+    this.spawnFx(ring, new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(0, 0, 2.5), 0, 0.42, false, 3.2);
+  }
+
+  private spawnWaterSpray(x: number, y: number) {
+    const mat = getPlasticMaterial(LEGO_COLORS.cyanGlow, {
+      transparent: true,
+      opacity: 0.9,
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.55
+    });
+    for (let i = 0; i < 14; i++) {
+      const drop = new THREE.Mesh(new THREE.SphereGeometry(0.12 + (i % 3) * 0.03, 10, 10), mat);
+      drop.position.set(x + (Math.random() - 0.5) * 0.2, y + (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.35);
+      this.spawnFx(
+        drop,
+        new THREE.Vector3(4.2 + Math.random() * 3.8, 1.8 + Math.random() * 2.4, (Math.random() - 0.5) * 1.4),
+        new THREE.Vector3(0, 0, 0),
+        10.5,
+        0.95,
+        true,
+        0.3
+      );
+    }
+  }
+
+  private spawnFlameBurst(x: number, y: number, count: number) {
+    const cols = [LEGO_COLORS.orange, LEGO_COLORS.yellow, LEGO_COLORS.red];
+    for (let i = 0; i < count; i++) {
+      const col = cols[i % cols.length];
+      const cube = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18 + Math.random() * 0.08, 0),
+        getPlasticMaterial(col, {
+          emissive: col,
+          emissiveIntensity: 1.1
+        })
+      );
+      cube.position.set(x, y + (Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.4);
+      this.spawnFx(
+        cube,
+        new THREE.Vector3(-2.6 - Math.random() * 3.2, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.2),
+        new THREE.Vector3(6, 7, 5),
+        -1.2,
+        0.52,
+        false,
+        0.15
+      );
+    }
+  }
+
+  private spawnSpeedWaves(x: number, y: number) {
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.45 + i * 0.15, 0.06, 10, 20),
+        getPlasticMaterial(i % 2 === 0 ? LEGO_COLORS.white : LEGO_COLORS.cyanGlow, {
+          emissive: '#7dd3fc',
+          emissiveIntensity: 0.9
+        })
+      );
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(x - i * 0.4, y, 0);
+      this.spawnFx(ring, new THREE.Vector3(-3.2, 0, 0), new THREE.Vector3(0, 0, 0), 0, 0.45 + i * 0.06, false, 2.2);
+    }
+  }
+
+  private spawnDumpBricks(x: number, y: number, count: number) {
+    const cols = [LEGO_COLORS.red, LEGO_COLORS.blue, LEGO_COLORS.green, LEGO_COLORS.yellow, LEGO_COLORS.purple];
+    for (let i = 0; i < count; i++) {
+      const brick = createLegoBrick(0.42, 0.28, 0.42, cols[i % cols.length], { studs: true, studPitch: 0.22 });
+      brick.position.set(x + (Math.random() - 0.5) * 0.35, y + Math.random() * 0.3, (Math.random() - 0.5) * 0.5);
+      this.spawnFx(
+        brick,
+        new THREE.Vector3(-1.4 - Math.random() * 2.2, 2.0 + Math.random() * 2.0, (Math.random() - 0.5) * 2.8),
+        new THREE.Vector3((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9),
+        11.2,
+        2.4,
+        true
+      );
+    }
+  }
+
+  private spawnStarBurst(x: number, y: number, colors: string[], count: number) {
+    for (let i = 0; i < count; i++) {
+      const col = colors[i % colors.length];
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.16, 0),
+        getPlasticMaterial(col, {
+          emissive: col,
+          emissiveIntensity: 0.75
+        })
+      );
+      star.position.set(x, y, 0.2);
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 2.0 + Math.random() * 2.6;
+      this.spawnFx(
+        star,
+        new THREE.Vector3(Math.cos(ang) * spd, Math.sin(ang) * spd + 1.4, (Math.random() - 0.5) * 2.2),
+        new THREE.Vector3(7, 8, 6),
+        6.5,
+        0.78,
+        false,
+        0.15
+      );
+    }
+  }
+
+  private scatterTowersNear(originX: number, originY: number, reachX: number, powerMult: number) {
+    let hitAny = false;
+    this.towerBricks.forEach((tb) => {
+      if (!tb.scattered) {
+        const dx = tb.mesh.position.x - originX;
+        const dy = tb.mesh.position.y - originY;
+        if (Math.abs(dx) < reachX && Math.abs(dy) < 2.1) {
+          hitAny = true;
+          const clusterX = tb.mesh.position.x;
+          const clusterY = tb.mesh.position.y;
+          this.towerBricks.forEach((b) => {
+            if (
+              !b.scattered &&
+              Math.abs(b.mesh.position.x - clusterX) < 1.5 &&
+              Math.abs(b.mesh.position.y - clusterY) < 2.3
+            ) {
+              b.scattered = true;
+              b.vel3D.set(
+                (3.0 + Math.random() * 4.4) * powerMult,
+                (3.2 + Math.random() * 4.4) * powerMult,
+                (Math.random() - 0.5) * 6.0 * powerMult
+              );
+              b.angVel3D.set(
+                (Math.random() - 0.5) * 9,
+                (Math.random() - 0.5) * 9,
+                (Math.random() - 0.5) * 11
+              );
+            }
+          });
+        }
+      }
+    });
+    if (hitAny && this.elapsed - this.lastCrashSoundAt > 0.25) {
+      this.lastCrashSoundAt = this.elapsed;
+      soundEngine.playCrash();
+      if (this.carConfig.gadget === 'blade') {
+        this.bladeSwingTimer = 0.55;
+      }
+      this.crashSlowMoTimer = 0.32;
+    }
+  }
+
+  /** Build 3 cheerful glossy colorful LEGO balloons to gently rescue the car back to Start! */
+  private startBalloonRescue(fallX: number) {
+    if (!this.carVisual || !this.carBody) return;
+    if (this.runState === 'rescuing' || this.runState === 'rewinding') return;
+
+    this.rescueFallX = fallX;
+    this.rescueProgress = 0;
+    this.rescueStartPos.copy(this.carVisual.root.position);
+    this.rescueStartRot = this.carVisual.root.rotation.z;
+    Matter.Body.setVelocity(this.carBody, { x: 0, y: 0 });
+    Matter.Body.setAngularVelocity(this.carBody, 0);
+
+    this.towerBricks.forEach((tb) => {
+      tb.rewindingFromPos = tb.mesh.position.clone();
+      tb.rewindingFromRot = tb.mesh.rotation.clone();
+    });
+
+    if (this.rescueBalloonsGroup) {
+      this.stageRoot.remove(this.rescueBalloonsGroup);
+    }
+
+    const group = new THREE.Group();
+    const balloonSpecs: [number, number, number, string][] = [
+      [-0.78, 2.85, 0.12, LEGO_COLORS.red],
+      [0.0, 3.25, -0.08, LEGO_COLORS.yellow],
+      [0.78, 2.8, 0.14, LEGO_COLORS.cyanGlow]
+    ];
+    const stringMat = getPlasticMaterial(LEGO_COLORS.white);
+    balloonSpecs.forEach(([bx, by, bz, col]) => {
+      const bMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.62, 18, 16),
+        getPlasticMaterial(col, { clearcoat: 1.0, roughness: 0.12 })
+      );
+      bMesh.scale.set(0.92, 1.12, 0.92);
+      bMesh.position.set(bx, by, bz);
+
+      // Cute balloon knot
+      const knot = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.18, 8), getPlasticMaterial(col));
+      knot.position.set(bx, by - 0.72, bz);
+
+      // String connecting balloon down to car roof
+      const startPt = new THREE.Vector3(0, 0.75, 0);
+      const endPt = new THREE.Vector3(bx, by - 0.72, bz);
+      const len = startPt.distanceTo(endPt);
+      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 6), stringMat);
+      str.position.copy(startPt).lerp(endPt, 0.5);
+      str.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), endPt.clone().sub(startPt).normalize());
+
+      group.add(bMesh, knot, str);
+    });
+    group.position.copy(this.rescueStartPos);
+    this.stageRoot.add(group);
+    this.rescueBalloonsGroup = group;
+
+    soundEngine.playRescueFloat();
+    this.waitForContraptionTimer = 0;
+    this.focusPoint = null;
+    this.crashSlowMoTimer = 0;
+    this.setRunState('rescuing');
+  }
+
+  /**
+   * Build 3D glowing dotted route preview while editing!
+   * Traces the car's expected path from Start -> Platforms -> Placed Parts -> Goal.
+   * Stops with soft pulsing amber dots at the first empty gap so a 4-year-old immediately sees where to snap a brick!
+   */
+  private rebuildRoutePreview() {
+    while (this.routePreviewGroup.children.length > 0) {
+      this.routePreviewGroup.remove(this.routePreviewGroup.children[0]);
+    }
+    this.routeDots = [];
+
+    const waypoints: { x: number; y: number; gap?: boolean }[] = [];
+    const baseDeckY = this.stage.slots[0]?.y ?? -0.25;
+    const carOffsetY = 0.78;
+
+    // 1. Start deck -> down initial ramp
+    waypoints.push({ x: this.stage.carStart.x + 1.15, y: this.stage.carStart.y + 0.05 });
+
+    const firstSlotX = this.slots.length > 0 ? Math.min(...this.slots.map((s) => s.def.x - s.def.width / 2)) : this.stage.goal.x;
+    const preSlots = this.stage.platforms
+      .filter((p) => p.x > this.stage.carStart.x && p.x < firstSlotX)
+      .sort((a, b) => a.x - b.x);
+    preSlots.forEach((p) => {
+      waypoints.push({ x: p.x, y: p.y + 0.25 + carOffsetY });
+    });
+
+    // 2. Group slots by X column left-to-right
+    const colXs = Array.from(new Set(this.slots.map((s) => Number(s.def.x.toFixed(2))))).sort((a, b) => a - b);
+    let curFloor = 0; // 0 = ground, 1 = 2nd floor
+    let routeBroken = false;
+    let cursorX = preSlots.length > 0 ? preSlots[preSlots.length - 1].x : this.stage.carStart.x + 2.5;
+
+    for (const cx of colXs) {
+      if (routeBroken) break;
+
+      // Include any intermediate fixed platforms or drawbridges between cursorX and this slot column
+      const midPlatforms = this.stage.platforms
+        .filter((p) => p.x > cursorX + 0.5 && p.x < cx - 0.8)
+        .sort((a, b) => a.x - b.x);
+      midPlatforms.forEach((p) => {
+        waypoints.push({ x: p.x, y: p.y + 0.25 + carOffsetY });
+      });
+      this.stage.drawbridges.forEach((db) => {
+        const dbMid = db.hingeX + db.length / 2;
+        if (dbMid > cursorX + 0.3 && dbMid < cx - 0.5) {
+          waypoints.push({ x: dbMid, y: db.hingeY + 0.18 + carOffsetY });
+        }
+      });
+
+      const colSlots = this.slots.filter((s) => Math.abs(s.def.x - cx) < 0.05);
+      const groundSlot = colSlots.find((s) => (s.def.row ?? 0) === 0);
+      const upperSlot = colSlots.find((s) => (s.def.row ?? 0) === 1);
+      const w = (groundSlot ?? upperSlot)?.def.width ?? 2.15;
+      const gY = (groundSlot?.def.y ?? baseDeckY) + 0.24 + carOffsetY;
+      const uY = (upperSlot?.def.y ?? baseDeckY + SANDBOX_CELL_H) + 0.24 + carOffsetY;
+
+      let activeSlot: SlotRuntime | undefined;
+      if (curFloor === 1) {
+        if (upperSlot?.placedPart) {
+          activeSlot = upperSlot;
+        } else if (groundSlot?.placedPart === 'slope_down') {
+          activeSlot = groundSlot;
+        } else if (groundSlot?.placedPart) {
+          // Drop gracefully back to ground slot!
+          curFloor = 0;
+          activeSlot = groundSlot;
+        }
+      } else {
+        if (groundSlot?.placedPart) {
+          activeSlot = groundSlot;
+        }
+      }
+
+      if (!activeSlot || !activeSlot.placedPart) {
+        // Empty gap! Add soft amber curve drooping gently into the missing slot so child knows right where to build!
+        const yNow = curFloor === 1 ? uY : gY;
+        waypoints.push({ x: cx - w * 0.35, y: yNow, gap: true });
+        waypoints.push({ x: cx, y: yNow - 0.35, gap: true });
+        waypoints.push({ x: cx + w * 0.25, y: yNow - 0.85, gap: true });
+        routeBroken = true;
+        break;
+      }
+
+      const part = activeSlot.placedPart;
+      if (part === 'ramp') {
+        waypoints.push({ x: cx - w * 0.42, y: gY });
+        waypoints.push({ x: cx + w * 0.42, y: uY });
+        curFloor = 1;
+      } else if (part === 'slope_down') {
+        waypoints.push({ x: cx - w * 0.42, y: uY });
+        waypoints.push({ x: cx + w * 0.42, y: gY });
+        curFloor = 0;
+      } else if (part === 'spring') {
+        const yBase = curFloor === 1 ? uY : gY;
+        waypoints.push({ x: cx - w * 0.35, y: yBase });
+        waypoints.push({ x: cx + w * 0.12, y: yBase + 1.35 });
+        waypoints.push({ x: cx + w * 0.55, y: yBase + 0.85 });
+      } else {
+        const yBase = curFloor === 1 ? uY : gY;
+        waypoints.push({ x: cx - w * 0.35, y: yBase });
+        waypoints.push({ x: cx + w * 0.35, y: yBase });
+      }
+      cursorX = cx;
+    }
+
+    // 3. Connect cleanly to Goal if no gaps broke the path!
+    if (!routeBroken) {
+      const postPlatforms = this.stage.platforms
+        .filter((p) => p.x > cursorX + 0.5 && p.x < this.stage.goal.x)
+        .sort((a, b) => a.x - b.x);
+      postPlatforms.forEach((p) => {
+        waypoints.push({ x: p.x, y: p.y + 0.25 + carOffsetY });
+      });
+      waypoints.push({ x: this.stage.goal.x - 0.1, y: this.stage.goal.y + carOffsetY + 0.1 });
+    }
+
+    // 4. Sample evenly-spaced glowing pearls along the polyline!
+    const dotGeo = new THREE.SphereGeometry(0.115, 10, 10);
+    const gapGeo = new THREE.OctahedronGeometry(0.16, 0);
+    const spacing = 0.72;
+    let dotIdx = 0;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      const isGap = Boolean(a.gap || b.gap);
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const steps = Math.max(1, Math.round(dist / spacing));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        const px = THREE.MathUtils.lerp(a.x, b.x, t);
+        const py = THREE.MathUtils.lerp(a.y, b.y, t);
+        const mat = new THREE.MeshStandardMaterial({
+          color: isGap ? '#fb923c' : routeBroken ? '#ffffff' : '#fde047',
+          emissive: isGap ? '#f97316' : routeBroken ? '#38bdf8' : '#facc15',
+          emissiveIntensity: isGap ? 0.95 : 0.7,
+          roughness: 0.2,
+          transparent: true,
+          opacity: isGap ? 0.92 : 0.85
+        });
+        const mesh = new THREE.Mesh(isGap ? gapGeo : dotGeo, mat);
+        mesh.position.set(px, py, 0.72);
+        this.routePreviewGroup.add(mesh);
+        this.routeDots.push({ mesh, isGap, index: dotIdx++ });
+      }
+    }
+    this.routePreviewGroup.visible = this.runState === 'editing';
+  }
+
   private raycastSlot(clientX: number, clientY: number): SlotRuntime | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1392,6 +2027,11 @@ export class CourseEngine {
 
   private handlePointerDown = (e: PointerEvent) => {
     soundEngine.unlock();
+    if (this.runState === 'running') {
+      // 4-Year-Old Interactive Tap-to-Action while watching the car run!
+      this.triggerTapAction();
+      return;
+    }
     if (this.runState !== 'editing') return;
     const slot = this.raycastSlot(e.clientX, e.clientY);
     if (slot) {
@@ -1414,6 +2054,7 @@ export class CourseEngine {
       const dx = e.clientX - this.panLastClientX;
       this.panLastClientX = e.clientX;
       this.editPanX = THREE.MathUtils.clamp(this.editPanX - dx * 0.032, -7.8, 9.2);
+      this.emitHudTelemetry();
       return;
     }
 
@@ -1469,30 +2110,43 @@ export class CourseEngine {
       }
     } else if (!this.goalReached) {
       // Friendly, calm 4-year-old cruise-control pace (~6-8 seconds per stage, NEVER stalls on static friction!)
-      let targetSpeed = 3.1;
-      if (this.carConfig.body === 'racer' || this.carConfig.body === 'shinkansen') targetSpeed = 3.6;
-      if (this.carConfig.gadget === 'rocket') targetSpeed += 0.45;
-      if (this.carConfig.wheel === 'crawler') targetSpeed += 0.2;
+      let targetSpeed = 3.35;
+      if (this.carConfig.body === 'racer') targetSpeed = 3.8;
+      else if (this.carConfig.body === 'shinkansen') targetSpeed = 3.9;
+      else if (this.carConfig.body === 'dump') targetSpeed = 3.3;
+      if (this.carConfig.gadget === 'rocket') targetSpeed += 0.4;
+      if (this.carConfig.wheel === 'crawler') targetSpeed += 0.3;
 
-      if (pos.y > FLOOR_Y + 0.8) {
+      if (pos.y > FLOOR_Y + 0.95) {
         if (vel.x < targetSpeed) {
           // Smooth cruise motor smoothly overcomes slopes and static friction after switch pauses!
-          const climbBoost = this.carBody.angle < -0.1 ? 0.65 : 0;
-          const nextVx = THREE.MathUtils.lerp(vel.x, targetSpeed + climbBoost, Math.min(1, rawDt * 4.5));
-          const nextVy = this.carBody.angle < -0.1 ? Math.min(vel.y, -0.35) : vel.y;
+          const isClimbing = this.carBody.angle < -0.1;
+          const climbBoost = isClimbing ? (this.carConfig.wheel === 'crawler' ? 1.0 : 0.7) : 0;
+          const nextVx = THREE.MathUtils.lerp(vel.x, targetSpeed + climbBoost, Math.min(1, rawDt * 7.5));
+          const nextVy = isClimbing ? Math.min(vel.y, -0.38) : vel.y;
           Matter.Body.setVelocity(this.carBody, { x: nextVx, y: nextVy });
-        } else if (vel.x > targetSpeed + 2.4) {
+        } else if (vel.x > targetSpeed + 2.5) {
           // Soft top-speed cap so downhill slopes & boosters stay exciting yet easy to follow!
           Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.96, y: vel.y });
         }
       }
 
-      if (this.carConfig.gadget === 'propeller' && vel.y > 0.4) {
-        Matter.Body.applyForce(this.carBody, this.carBody.position, { x: 0.002, y: -0.008 });
+      // Propeller gentle glide across wide gaps!
+      if (this.carConfig.gadget === 'propeller' && vel.y > 0.35) {
+        Matter.Body.applyForce(this.carBody, this.carBody.position, { x: 0.0024, y: -0.0095 });
+      }
+
+      // Rocket continuous playful flame trail while cruising!
+      if (this.carConfig.gadget === 'rocket') {
+        this.rocketTrailAccum += rawDt;
+        if (this.rocketTrailAccum > 0.14) {
+          this.rocketTrailAccum = 0;
+          this.spawnFlameBurst(pos.x - 1.55, pos.y + 0.48, 2);
+        }
       }
 
       const angle = this.carBody.angle;
-      if (Math.abs(angle) > 0.42) {
+      if (Math.abs(angle) > 0.42 && Math.abs(angle) < 1.65) {
         Matter.Body.setAngularVelocity(this.carBody, this.carBody.angularVelocity * 0.82 - angle * 0.05);
       }
     } else {
@@ -1566,8 +2220,10 @@ export class CourseEngine {
           slot.springBounceTimer = 0.6;
           soundEngine.playSpring();
           // Floaty, readable big jump arc tuned for gentle 0.82 gravity!
-          const jumpY = this.carConfig.gadget === 'propeller' ? -6.4 : -5.8;
-          const boostX = this.carConfig.gadget === 'rocket' ? 4.3 : 3.8;
+          let jumpY = -5.75;
+          if (this.carConfig.wheel === 'big') jumpY -= 0.45;
+          if (this.carConfig.gadget === 'propeller') jumpY -= 0.55;
+          const boostX = this.carConfig.gadget === 'rocket' ? 4.35 : 3.8;
           Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x * 0.9, boostX), y: jumpY });
         }
         if (slot.springBounceTimer > 0) {
@@ -1666,38 +2322,13 @@ export class CourseEngine {
     });
 
     // 5. 3D Slapstick LEGO Tower Crashes with brief slow-motion pop!
-    const crashReach = this.carConfig.gadget === 'blade' ? 1.85 : 1.45;
-    const powerMult = this.carConfig.gadget === 'blade' ? 1.35 : this.carConfig.wheel === 'crawler' ? 1.15 : 0.95;
+    const crashReach = this.carConfig.gadget === 'blade' ? 2.1 : 1.45;
+    const powerMult =
+      this.carConfig.gadget === 'blade' ? 1.75 : this.carConfig.wheel === 'crawler' ? 1.2 : 0.98;
+    this.scatterTowersNear(newPos.x, newPos.y, crashReach, powerMult);
 
     this.towerBricks.forEach((tb) => {
-      if (!tb.scattered) {
-        const dx = tb.mesh.position.x - newPos.x;
-        const dy = tb.mesh.position.y - newPos.y;
-        if (Math.abs(dx) < crashReach && Math.abs(dy) < 1.9) {
-          if (this.elapsed - this.lastCrashSoundAt > 0.25) {
-            this.lastCrashSoundAt = this.elapsed;
-            soundEngine.playCrash();
-            this.crashSlowMoTimer = 0.32; // Brief joyful slow-mo burst!
-          }
-          const clusterX = tb.mesh.position.x;
-          const clusterY = tb.mesh.position.y;
-          this.towerBricks.forEach((b) => {
-            if (!b.scattered && Math.abs(b.mesh.position.x - clusterX) < 1.45 && Math.abs(b.mesh.position.y - clusterY) < 2.2) {
-              b.scattered = true;
-              b.vel3D.set(
-                (2.8 + Math.random() * 4.2) * powerMult,
-                (3.0 + Math.random() * 4.2) * powerMult,
-                (Math.random() - 0.5) * 5.8 * powerMult
-              );
-              b.angVel3D.set(
-                (Math.random() - 0.5) * 8,
-                (Math.random() - 0.5) * 8,
-                (Math.random() - 0.5) * 10
-              );
-            }
-          });
-        }
-      } else {
+      if (tb.scattered) {
         tb.vel3D.y -= 11.5 * dt;
         tb.mesh.position.addScaledVector(tb.vel3D, dt);
         tb.mesh.rotation.x += tb.angVel3D.x * dt;
@@ -1726,7 +2357,7 @@ export class CourseEngine {
       }
     });
 
-    // 7. Goal Detection & Dramatic Kusudama Celebration!
+    // 7. Goal Detection & Dramatic Kusudama Celebration (+ Vehicle Signature Celebration!)
     if (!this.goalReached && newPos.x >= this.stage.goal.x - 0.65 && newPos.y > FLOOR_Y + 1.0) {
       this.goalReached = true;
       this.goalCelebrationTime = 0;
@@ -1734,32 +2365,185 @@ export class CourseEngine {
       this.setRunState('goal');
       soundEngine.playGoalJingle();
       this.spawnGoalConfetti(this.stage.goal.x, this.stage.goal.y);
+
+      // Vehicle-specific goal celebrations!
+      if (this.carConfig.body === 'dump' && !this.dumpGoalSpilled) {
+        this.dumpGoalSpilled = true;
+        this.dumpTiltTimer = 1.6;
+        this.spawnDumpBricks(newPos.x - 1.1, newPos.y + 0.9, 9);
+      }
+      if (this.carConfig.gadget === 'ladder') {
+        this.ladderTarget = 1;
+      }
+      if (this.carConfig.body === 'fire' || this.carConfig.body === 'police') {
+        this.sirenBoostTimer = 2.0;
+      }
       this.callbacks.onGoalReached(this.stage.id);
     }
 
-    // 8. Playful Floor Trampoline Bounce if car falls into a gap
-    if (newPos.y < FLOOR_Y + 0.75 && !this.goalReached) {
-      if (Math.abs(vel.y) > 1.6) {
-        soundEngine.playSpring();
+    // 8. Cheerful Balloon Rescue if the car falls into a gap, flips over, or stalls!
+    if (!this.goalReached && !isWatchingContraption) {
+      const fallenToFloor = newPos.y < FLOOR_Y + 1.05;
+      const pastGoalRight = newPos.x > this.stage.goal.x + 4.0;
+      const flippedOrStuck =
+        Math.abs(this.carBody.angle) > 1.7 ||
+        (Math.abs(vel.x) < 0.22 && Math.abs(vel.y) < 0.22);
+
+      if (fallenToFloor && !this.oopsPlayed) {
+        this.oopsPlayed = true;
+        soundEngine.playOops();
+        // One soft cartoon bounce on the blue baseplate so the child sees "Oops!"
+        Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.45, y: -2.0 });
       }
-      Matter.Body.setVelocity(this.carBody, { x: Math.max(vel.x * 0.9, 2.8), y: Math.min(vel.y, -3.5) });
+
+      if (this.oopsPlayed) {
+        // Once fallen onto the floor, rescue smoothly after ~0.8s even during the cute little floor bounce!
+        this.stuckOrFallenTimer += rawDt * 1.55;
+      } else if (pastGoalRight) {
+        this.stuckOrFallenTimer += rawDt * 2.5;
+      } else if (flippedOrStuck) {
+        this.stuckOrFallenTimer += rawDt;
+      } else {
+        this.stuckOrFallenTimer = Math.max(0, this.stuckOrFallenTimer - rawDt * 2);
+      }
+
+      if (this.stuckOrFallenTimer >= 1.25) {
+        this.startBalloonRescue(newPos.x);
+      }
     }
   }
 
   private updateAnimations(dt: number) {
+    if (this.actionCooldown > 0) this.actionCooldown = Math.max(0, this.actionCooldown - dt);
+    if (this.sirenBoostTimer > 0) this.sirenBoostTimer = Math.max(0, this.sirenBoostTimer - dt);
+    if (this.propellerBoostTimer > 0) this.propellerBoostTimer = Math.max(0, this.propellerBoostTimer - dt);
+
     if (this.carVisual) {
       if (this.carVisual.propeller) {
-        const spinSpeed = this.runState === 'running' ? 18 : 4;
+        const spinSpeed =
+          this.propellerBoostTimer > 0 ? 34 : this.runState === 'running' ? 18 : 4;
         this.carVisual.propeller.rotation.y += dt * spinSpeed;
       }
       if (this.carVisual.flame && this.carVisual.flame.visible) {
         const s = 0.85 + Math.sin(this.elapsed * 32) * 0.25;
         this.carVisual.flame.scale.set(s, 0.9 + Math.cos(this.elapsed * 24) * 0.12, 0.9);
       }
+      const sirenFreq = this.sirenBoostTimer > 0 ? 22 : this.runState === 'running' ? 13 : 5;
       this.carVisual.sirens.forEach((sMesh, idx) => {
         const mat = sMesh.material as THREE.MeshPhysicalMaterial;
-        mat.emissiveIntensity = Math.sin(this.elapsed * 10 + idx * Math.PI) > 0 ? 1.4 : 0.15;
+        const on = Math.sin(this.elapsed * sirenFreq + idx * Math.PI) > 0;
+        mat.emissiveIntensity = on ? (this.sirenBoostTimer > 0 ? 2.2 : 1.4) : 0.12;
       });
+
+      // Articulated Bulldozer Blade scoop swing!
+      if (this.carVisual.bladePivot) {
+        if (this.bladeSwingTimer > 0) {
+          this.bladeSwingTimer = Math.max(0, this.bladeSwingTimer - dt);
+          const p = 1 - this.bladeSwingTimer / 0.55;
+          this.carVisual.bladePivot.rotation.z = Math.sin(p * Math.PI) * 0.52;
+        } else {
+          this.carVisual.bladePivot.rotation.z = THREE.MathUtils.lerp(this.carVisual.bladePivot.rotation.z, 0, Math.min(1, dt * 10));
+        }
+      }
+
+      // Articulated Fire Ladder raise & telescoping extension!
+      if (this.carVisual.ladderPivot) {
+        this.ladderExtendAmount = THREE.MathUtils.lerp(
+          this.ladderExtendAmount,
+          this.ladderTarget,
+          Math.min(1, dt * 6)
+        );
+        this.carVisual.ladderPivot.rotation.z = 0.16 + this.ladderExtendAmount * 0.62;
+        if (this.carVisual.ladderExt) {
+          this.carVisual.ladderExt.position.x = 0.15 + this.ladderExtendAmount * 0.95;
+        }
+      }
+
+      // Articulated Dump Truck tilting bed!
+      if (this.carVisual.dumpBedPivot) {
+        if (this.dumpTiltTimer > 0) {
+          this.dumpTiltTimer = Math.max(0, this.dumpTiltTimer - dt);
+          const peak = this.dumpTiltTimer > 0.25 ? 0.72 : 0;
+          this.carVisual.dumpBedPivot.rotation.z = THREE.MathUtils.lerp(
+            this.carVisual.dumpBedPivot.rotation.z,
+            peak,
+            Math.min(1, dt * 11)
+          );
+          if (this.carVisual.dumpCargoMeshes) {
+            const showCargo = this.dumpTiltTimer < 0.22;
+            this.carVisual.dumpCargoMeshes.forEach((m) => (m.visible = showCargo));
+          }
+        } else {
+          this.carVisual.dumpBedPivot.rotation.z = THREE.MathUtils.lerp(
+            this.carVisual.dumpBedPivot.rotation.z,
+            0,
+            Math.min(1, dt * 8)
+          );
+          if (this.carVisual.dumpCargoMeshes && !this.dumpGoalSpilled) {
+            this.carVisual.dumpCargoMeshes.forEach((m) => (m.visible = true));
+          }
+        }
+      }
+
+      // Cute happy hop on the waiting car whenever the child snaps a brick while editing!
+      if (this.runState === 'editing') {
+        if (this.carHappyHopTimer > 0) {
+          this.carHappyHopTimer = Math.max(0, this.carHappyHopTimer - dt);
+          const p = 1 - this.carHappyHopTimer / 0.52;
+          const hop = Math.sin(p * Math.PI) * 0.34;
+          this.carVisual.root.position.y = this.stage.carStart.y + hop;
+          this.carVisual.root.rotation.z = Math.sin(p * Math.PI * 2) * 0.07;
+          this.carVisual.driverGroup.position.y = this.baseDriverY + hop * 0.5;
+        } else {
+          this.carVisual.root.position.y = this.stage.carStart.y;
+          this.carVisual.root.rotation.z = 0;
+          this.carVisual.driverGroup.position.y = this.baseDriverY;
+        }
+      }
+    }
+
+    // Animate 3D predicted route glowing dots while editing!
+    if (this.routePreviewGroup.visible && this.routeDots.length > 0) {
+      this.routeDots.forEach((rd) => {
+        if (rd.isGap) {
+          const pulse = 0.85 + Math.sin(this.elapsed * 7 + rd.index) * 0.35;
+          rd.mesh.scale.setScalar(pulse);
+          rd.mesh.rotation.y += dt * 3;
+        } else {
+          const wave = Math.sin(this.elapsed * 5.2 - rd.index * 0.55);
+          const s = 0.82 + Math.max(0, wave) * 0.45;
+          rd.mesh.scale.setScalar(s);
+        }
+      });
+    }
+
+    // Update FX particles (water spray, flames, speed waves, dump bricks, stars, tap rings!)
+    for (let i = this.fxParticles.length - 1; i >= 0; i--) {
+      const p = this.fxParticles[i];
+      p.age += dt;
+      if (p.age >= p.maxLife) {
+        this.stageRoot.remove(p.mesh);
+        this.fxParticles.splice(i, 1);
+        continue;
+      }
+      p.vel.y -= p.gravity * dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.rotation.x += p.rotVel.x * dt;
+      p.mesh.rotation.y += p.rotVel.y * dt;
+      p.mesh.rotation.z += p.rotVel.z * dt;
+
+      if (p.bounceFloor && p.mesh.position.y < FLOOR_Y + 0.2) {
+        p.mesh.position.y = FLOOR_Y + 0.2;
+        p.vel.y = Math.abs(p.vel.y) * 0.42;
+        p.vel.x *= 0.72;
+        p.vel.z *= 0.72;
+      }
+
+      if (p.scaleEnd !== undefined) {
+        const t = p.age / p.maxLife;
+        const sc = THREE.MathUtils.lerp(p.initScale, p.scaleEnd, t);
+        p.mesh.scale.setScalar(Math.max(0.05, sc));
+      }
     }
 
     this.slots.forEach((slot) => {
@@ -1827,6 +2611,76 @@ export class CourseEngine {
       }
     }
 
+    if (this.runState === 'rescuing') {
+      this.rescueProgress = Math.min(1, this.rescueProgress + dt / 2.1);
+      const p = this.rescueProgress;
+      const peakY = Math.max(this.stage.carStart.y + 3.0, 4.8);
+      const targetPos = new THREE.Vector3();
+
+      if (p < 0.32) {
+        // Phase 1: Lift smoothly up into the sky!
+        const t = 1 - Math.pow(1 - p / 0.32, 2);
+        targetPos.set(
+          this.rescueStartPos.x,
+          THREE.MathUtils.lerp(this.rescueStartPos.y, peakY, t),
+          0
+        );
+      } else if (p < 0.82) {
+        // Phase 2: Float cheerfully across the sky back to Start!
+        const t = (p - 0.32) / 0.5;
+        const smoothT = t * t * (3 - 2 * t);
+        targetPos.set(
+          THREE.MathUtils.lerp(this.rescueStartPos.x, this.stage.carStart.x, smoothT),
+          peakY + Math.sin(t * Math.PI * 2) * 0.32,
+          0
+        );
+      } else {
+        // Phase 3: Gently touch down onto the Start deck!
+        const t = (p - 0.82) / 0.18;
+        const smoothT = t * t * (3 - 2 * t);
+        targetPos.set(
+          this.stage.carStart.x,
+          THREE.MathUtils.lerp(peakY, this.stage.carStart.y, smoothT),
+          0
+        );
+      }
+
+      if (this.carVisual) {
+        this.carVisual.root.position.copy(targetPos);
+        const sway = Math.sin(p * Math.PI * 5) * 0.08 * (1 - p);
+        this.carVisual.root.rotation.z = this.rescueStartRot * Math.max(0, 1 - p * 4) + sway;
+      }
+      if (this.rescueBalloonsGroup) {
+        this.rescueBalloonsGroup.position.copy(targetPos);
+        this.rescueBalloonsGroup.rotation.z = Math.sin(this.elapsed * 6) * 0.07;
+      }
+
+      // Gently return any scattered tower bricks too!
+      const brickT = Math.min(1, p * 1.4);
+      this.towerBricks.forEach((tb) => {
+        if (tb.rewindingFromPos && tb.rewindingFromRot) {
+          tb.mesh.position.lerpVectors(tb.rewindingFromPos, tb.initPos, brickT);
+          tb.mesh.rotation.set(
+            tb.rewindingFromRot.x * (1 - brickT),
+            tb.rewindingFromRot.y * (1 - brickT),
+            tb.rewindingFromRot.z * (1 - brickT)
+          );
+        }
+      });
+
+      if (this.rescueProgress >= 1) {
+        soundEngine.playBalloonPop();
+        this.finishRewind();
+        // Pop confetti right above Start where the balloons popped!
+        this.spawnStarBurst(
+          this.stage.carStart.x,
+          this.stage.carStart.y + 2.8,
+          [LEGO_COLORS.red, LEGO_COLORS.yellow, LEGO_COLORS.cyanGlow],
+          14
+        );
+      }
+    }
+
     if (this.runState === 'rewinding') {
       this.rewindProgress = Math.min(1, this.rewindProgress + dt * 1.8);
       const t = 1 - Math.pow(1 - this.rewindProgress, 3);
@@ -1860,6 +2714,10 @@ export class CourseEngine {
     let targetPose: { pos: THREE.Vector3; look: THREE.Vector3 };
     if (this.runState === 'goal') {
       targetPose = this.computeCameraPose(this.stage.goal.x, this.stage.goal.y + 0.8, 'goal');
+    } else if (this.runState === 'rescuing') {
+      const rx = this.carVisual ? this.carVisual.root.position.x : this.stage.carStart.x;
+      const ry = this.carVisual ? this.carVisual.root.position.y : this.stage.carStart.y;
+      targetPose = this.computeCameraPose(rx, Math.max(0.6, ry * 0.65), 'run');
     } else if (this.runState === 'running') {
       if (this.focusPoint) {
         targetPose = this.computeCameraPose(this.focusPoint.x, this.focusPoint.y, 'contraption');
@@ -1884,6 +2742,7 @@ export class CourseEngine {
       this.cameraLookTarget.lerp(targetPose.look, Math.min(1, dt * lerpSpeed));
     }
     this.camera.lookAt(this.cameraLookTarget);
+    this.emitHudTelemetry();
   }
 
   private loop = () => {

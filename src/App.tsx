@@ -3,6 +3,7 @@ import {
   BuilderToolType,
   CarBodyType,
   CarConfig,
+  CourseHudTelemetry,
   CourseRunState,
   DriverType,
   GadgetType,
@@ -109,12 +110,15 @@ export const App: React.FC = () => {
   const [presetIdx, setPresetIdx] = useState(0);
   const [runState, setRunState] = useState<CourseRunState>('editing');
   const [showGoalUi, setShowGoalUi] = useState(false);
+  const [hudTelemetry, setHudTelemetry] = useState<CourseHudTelemetry | null>(null);
   const [showStageMap, setShowStageMap] = useState(false);
   const [garageTab, setGarageTab] = useState<GarageTab>('body');
   const [muted, setMuted] = useState(false);
 
   const courseHostRef = useRef<HTMLDivElement | null>(null);
   const courseEngineRef = useRef<CourseEngine | null>(null);
+  const minimapRef = useRef<HTMLDivElement | null>(null);
+  const minimapDraggingRef = useRef(false);
   const garageHostRef = useRef<HTMLDivElement | null>(null);
   const garageEngineRef = useRef<GarageSceneEngine | null>(null);
 
@@ -152,6 +156,9 @@ export const App: React.FC = () => {
         },
         onGoalUiReady: () => {
           setShowGoalUi(true);
+        },
+        onHudUpdate: (telemetry) => {
+          setHudTelemetry(telemetry);
         }
       },
       initialSlots
@@ -292,6 +299,14 @@ export const App: React.FC = () => {
     e.currentTarget.blur();
     soundEngine.unlock();
     courseEngineRef.current?.clearAllSlots();
+  };
+
+  const scrubMinimap = (clientX: number) => {
+    const el = minimapRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const norm = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    courseEngineRef.current?.setPanNormalized(norm);
   };
 
   const handleNextStage = () => {
@@ -701,6 +716,65 @@ export const App: React.FC = () => {
         </button>
       </div>
 
+      {/* Portrait Smartphone Course Minimap Bar — shows where you are looking, where slots are, and live car progress! */}
+      {hudTelemetry && (
+        <div
+          ref={minimapRef}
+          className="course-minimap"
+          aria-label="コースのちず"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            minimapDraggingRef.current = true;
+            scrubMinimap(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (!minimapDraggingRef.current) return;
+            scrubMinimap(e.clientX);
+          }}
+          onPointerUp={(e) => {
+            minimapDraggingRef.current = false;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+          }}
+        >
+          <div className="minimap-track-line" />
+          {/* Current visible camera window highlight */}
+          <div
+            className="minimap-viewport-box"
+            style={{
+              width: `${Math.round(hudTelemetry.viewportSpanNorm * 88)}%`,
+              left: `${Math.max(
+                4,
+                Math.min(
+                  96 - Math.round(hudTelemetry.viewportSpanNorm * 88),
+                  Math.round(6 + (hudTelemetry.panNorm - hudTelemetry.viewportSpanNorm / 2) * 88)
+                )
+              )}%`
+            }}
+          />
+          {/* Course slot pips (empty vs filled!) */}
+          {hudTelemetry.slots.map((s) => (
+            <span
+              key={s.id}
+              className={`minimap-slot-dot ${
+                s.filled ? 'filled' : s.recommended ? 'missing-req' : 'empty'
+              } ${s.row > 0 ? 'upper' : ''}`}
+              style={{ left: `${Math.round(6 + s.norm * 86)}%` }}
+            />
+          ))}
+          {/* Live Car Dot */}
+          <span
+            className="minimap-car-dot"
+            style={{ left: `${Math.round(6 + hudTelemetry.carNorm * 86)}%` }}
+          />
+          {/* Checkered Goal Flag Pip */}
+          <span className="minimap-goal-flag" />
+        </div>
+      )}
+
       {/* Portrait Smartphone Left / Right Camera Pan Buttons while editing */}
       {runState === 'editing' && (
         <>
@@ -747,6 +821,21 @@ export const App: React.FC = () => {
         ))}
       </div>
 
+      {/* Bouncy Tap-to-Action Toy Button while Running (tapping anywhere on the 3D scene ALSO works!) */}
+      {runState === 'running' && (
+        <button
+          className="lego-btn run-action-btn p-yellow"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            courseEngineRef.current?.triggerTapAction();
+          }}
+          aria-label="アクション"
+        >
+          <IconCarBody body={carConfig.body} />
+          <span className="run-action-spark">★</span>
+        </button>
+      )}
+
       {/* Bottom Right: Giant Red Launch Dome Button */}
       <button
         className={`lego-btn dome-btn p-red ${hasReadyCourse && runState === 'editing' ? 'pulse-ready' : ''}`}
@@ -754,13 +843,13 @@ export const App: React.FC = () => {
           e.currentTarget.blur();
           if (runState === 'running') {
             courseEngineRef.current?.rewind();
-          } else {
+          } else if (runState !== 'rescuing') {
             courseEngineRef.current?.launch();
           }
         }}
         aria-label="はっしん"
       >
-        {runState === 'running' ? <IconRewind /> : <IconPlay />}
+        {runState === 'running' || runState === 'rescuing' ? <IconRewind /> : <IconPlay />}
         <span className="space-key-hint">SPACE</span>
       </button>
 

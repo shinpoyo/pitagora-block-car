@@ -7,6 +7,11 @@ export interface VehicleVisualHandle {
   wheels: THREE.Object3D[];
   propeller?: THREE.Object3D;
   flame?: THREE.Object3D;
+  bladePivot?: THREE.Group;
+  ladderPivot?: THREE.Group;
+  ladderExt?: THREE.Object3D;
+  dumpBedPivot?: THREE.Group;
+  dumpCargoMeshes?: THREE.Object3D[];
   sirens: THREE.Mesh[];
   driverGroup: THREE.Group;
   gadgetGroup: THREE.Group;
@@ -160,10 +165,16 @@ function buildGadget(gadget: GadgetType): {
   group: THREE.Group;
   propeller?: THREE.Object3D;
   flame?: THREE.Object3D;
+  bladePivot?: THREE.Group;
+  ladderPivot?: THREE.Group;
+  ladderExt?: THREE.Object3D;
 } {
   const group = new THREE.Group();
   let propeller: THREE.Object3D | undefined;
   let flame: THREE.Object3D | undefined;
+  let bladePivot: THREE.Group | undefined;
+  let ladderPivot: THREE.Group | undefined;
+  let ladderExt: THREE.Object3D | undefined;
 
   if (gadget === 'rocket') {
     const nozzleGroup = new THREE.Group();
@@ -222,44 +233,65 @@ function buildGadget(gadget: GadgetType): {
     flame = flameGroup;
     group.add(nozzleGroup);
   } else if (gadget === 'blade') {
-    const bladeGroup = new THREE.Group();
-    bladeGroup.position.set(1.48, 0.18, 0);
+    const pivot = new THREE.Group();
+    pivot.position.set(1.12, 0.14, 0);
 
-    // Twin hydraulic arms
+    // Twin hydraulic arms extending forward from pivot
     [-0.45, 0.45].forEach((z) => {
       const arm = createLegoBrick(0.55, 0.16, 0.16, LEGO_COLORS.darkGray, { studs: false });
-      arm.position.set(-0.24, -0.05, z);
-      bladeGroup.add(arm);
+      arm.position.set(0.12, -0.02, z);
+      pivot.add(arm);
     });
 
     // Big curved yellow bulldozer scoop
     const back = createLegoBrick(0.18, 0.68, 1.56, LEGO_COLORS.yellow, { studs: false });
+    back.position.set(0.36, 0.04, 0);
     back.rotation.z = -0.22;
     const lip = createLegoBrick(0.32, 0.14, 1.58, LEGO_COLORS.orange, { studs: false });
-    lip.position.set(0.14, -0.32, 0);
+    lip.position.set(0.5, -0.28, 0);
     const topLip = createLegoBrick(0.24, 0.12, 1.56, LEGO_COLORS.yellow, { studs: true, studPitch: 0.36 });
-    topLip.position.set(-0.08, 0.34, 0);
-    bladeGroup.add(back, lip, topLip);
-    group.add(bladeGroup);
+    topLip.position.set(0.28, 0.38, 0);
+    pivot.add(back, lip, topLip);
+    bladePivot = pivot;
+    group.add(pivot);
   } else if (gadget === 'ladder') {
-    const ladderGroup = new THREE.Group();
-    ladderGroup.position.set(-0.25, 1.24, 0);
-    ladderGroup.rotation.z = 0.18;
+    const basePivot = createLegoBrick(0.45, 0.22, 0.56, LEGO_COLORS.darkGray, { studs: false });
+    basePivot.position.set(-0.8, 1.1, 0);
+    group.add(basePivot);
+
+    const pivot = new THREE.Group();
+    pivot.position.set(-0.8, 1.18, 0);
+    pivot.rotation.z = 0.16;
 
     [-0.24, 0.24].forEach((z) => {
-      const rail = createLegoBrick(2.15, 0.12, 0.1, LEGO_COLORS.white, { studs: false });
-      rail.position.z = z;
-      ladderGroup.add(rail);
+      const rail = createLegoBrick(1.95, 0.12, 0.1, LEGO_COLORS.white, { studs: false });
+      rail.position.set(0.75, 0, z);
+      pivot.add(rail);
     });
     for (let i = 0; i < 6; i++) {
       const rung = createLegoBrick(0.09, 0.08, 0.48, LEGO_COLORS.silver, { studs: false });
-      rung.position.x = -0.82 + i * 0.33;
-      ladderGroup.add(rung);
+      rung.position.set(-0.08 + i * 0.33, 0, 0);
+      pivot.add(rung);
     }
-    const basePivot = createLegoBrick(0.45, 0.22, 0.56, LEGO_COLORS.darkGray, { studs: false });
-    basePivot.position.set(-0.55, -0.14, 0);
-    ladderGroup.add(basePivot);
-    group.add(ladderGroup);
+
+    // Telescoping inner ladder extension!
+    const ext = new THREE.Group();
+    ext.position.set(0.15, 0.06, 0);
+    [-0.16, 0.16].forEach((z) => {
+      const eRail = createLegoBrick(1.35, 0.09, 0.07, LEGO_COLORS.silver, { studs: false });
+      eRail.position.set(0.55, 0, z);
+      ext.add(eRail);
+    });
+    for (let i = 0; i < 4; i++) {
+      const eRung = createLegoBrick(0.07, 0.06, 0.34, LEGO_COLORS.yellow, { studs: false });
+      eRung.position.set(0.05 + i * 0.32, 0, 0);
+      ext.add(eRung);
+    }
+    pivot.add(ext);
+
+    ladderPivot = pivot;
+    ladderExt = ext;
+    group.add(pivot);
   } else if (gadget === 'propeller') {
     const mount = new THREE.Group();
     mount.position.set(-0.1, 1.18, 0);
@@ -286,7 +318,7 @@ function buildGadget(gadget: GadgetType): {
     group.add(mount);
   }
 
-  return { group, propeller, flame };
+  return { group, propeller, flame, bladePivot, ladderPivot, ladderExt };
 }
 
 /**
@@ -297,6 +329,8 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
   const root = new THREE.Group();
   const wheels: THREE.Object3D[] = [];
   const sirens: THREE.Mesh[] = [];
+  let dumpBedPivot: THREE.Group | undefined;
+  let dumpCargoMeshes: THREE.Object3D[] | undefined;
 
   // 1. Chassis & Body by Vehicle Type
   const bodyGroup = new THREE.Group();
@@ -336,15 +370,15 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
       bodyGroup.add(lamp);
     });
 
-    // Red & Blue siren bricks mounted on front lightbar
+    // Red & Blue siren bricks mounted on front lightbar (cloned materials so flashing stays isolated!)
     const s1 = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.16, 0.26),
-      getPlasticMaterial(LEGO_COLORS.blue, { emissive: '#2288ff', emissiveIntensity: 0.8 })
+      getPlasticMaterial(LEGO_COLORS.blue, { emissive: '#2288ff', emissiveIntensity: 0.8 }).clone()
     );
     s1.position.set(0.95, 1.21, 0.34);
     const s2 = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.16, 0.26),
-      getPlasticMaterial(LEGO_COLORS.red, { emissive: '#ff2222', emissiveIntensity: 0.8 })
+      getPlasticMaterial(LEGO_COLORS.red, { emissive: '#ff2222', emissiveIntensity: 0.8 }).clone()
     );
     s2.position.set(0.95, 1.21, -0.34);
     sirens.push(s1, s2);
@@ -371,12 +405,12 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
 
     const sRed = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 0.17, 0.32),
-      getPlasticMaterial(LEGO_COLORS.red, { emissive: '#ff2222', emissiveIntensity: 0.9 })
+      getPlasticMaterial(LEGO_COLORS.red, { emissive: '#ff2222', emissiveIntensity: 0.9 }).clone()
     );
     sRed.position.set(0.52, 0.89, 0.24);
     const sBlue = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 0.17, 0.32),
-      getPlasticMaterial(LEGO_COLORS.blue, { emissive: '#1e88ff', emissiveIntensity: 0.9 })
+      getPlasticMaterial(LEGO_COLORS.blue, { emissive: '#1e88ff', emissiveIntensity: 0.9 }).clone()
     );
     sBlue.position.set(0.52, 0.89, -0.24);
     sirens.push(sRed, sBlue);
@@ -469,21 +503,28 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
       opacity: 0.65
     });
     cabGlass.position.set(1.12, 0.74, 0);
+    // Articulated Dump Bed hinged at the rear so it tilts up and spills bricks!
+    const bedPivot = new THREE.Group();
+    bedPivot.position.set(-1.18, 0.2, 0);
     const bed = createLegoBrick(1.38, 0.56, 1.32, LEGO_COLORS.orange, { studs: true, studPitch: 0.42 });
-    bed.position.set(-0.56, 0.44, 0);
+    bed.position.set(0.62, 0.24, 0);
     bed.rotation.z = 0.08;
     // Colorful loose LEGO blocks sitting in the dump bed!
     const cargo1 = createLegoBrick(0.46, 0.32, 0.46, LEGO_COLORS.red, { studs: true, studPitch: 0.24 });
-    cargo1.position.set(-0.78, 0.85, 0.22);
+    cargo1.position.set(0.4, 0.65, 0.22);
     cargo1.rotation.set(0.18, 0.3, -0.1);
     const cargo2 = createLegoBrick(0.46, 0.32, 0.46, LEGO_COLORS.blue, { studs: true, studPitch: 0.24 });
-    cargo2.position.set(-0.34, 0.86, -0.2);
+    cargo2.position.set(0.84, 0.66, -0.2);
     cargo2.rotation.set(-0.1, -0.4, 0.22);
     const cargo3 = createLegoBrick(0.44, 0.3, 0.44, LEGO_COLORS.green, { studs: true, studPitch: 0.24 });
-    cargo3.position.set(-0.56, 0.94, 0.02);
+    cargo3.position.set(0.62, 0.74, 0.02);
     cargo3.rotation.set(0.25, 0.15, 0.15);
 
-    bodyGroup.add(base, cabLower, cabGlass, bed, cargo1, cargo2, cargo3);
+    bedPivot.add(bed, cargo1, cargo2, cargo3);
+    dumpBedPivot = bedPivot;
+    dumpCargoMeshes = [cargo1, cargo2, cargo3];
+
+    bodyGroup.add(base, cabLower, cabGlass, bedPivot);
     driverPos.set(0.62, 0.52, 0);
   }
 
@@ -533,7 +574,7 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
   root.add(driverGroup);
 
   // 4. Swappable Gadget
-  const { group: gadgetGroup, propeller, flame } = buildGadget(config.gadget);
+  const { group: gadgetGroup, propeller, flame, bladePivot, ladderPivot, ladderExt } = buildGadget(config.gadget);
   root.add(gadgetGroup);
 
   return {
@@ -541,6 +582,11 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
     wheels,
     propeller,
     flame,
+    bladePivot,
+    ladderPivot,
+    ladderExt,
+    dumpBedPivot,
+    dumpCargoMeshes,
     sirens,
     driverGroup,
     gadgetGroup

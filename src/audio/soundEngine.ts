@@ -1,3 +1,5 @@
+import { CarBodyType } from '../types/game';
+
 // Web Audio API Toy Sound Synthesizer — zero latency, no external audio assets needed
 
 class ToySoundEngine {
@@ -353,6 +355,310 @@ class ToySoundEngine {
     g.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.1);
+  }
+
+  /** Distinct vehicle-specific launch horn so every car sounds special! */
+  public playVehicleLaunch(body: CarBodyType) {
+    if (body === 'fire') {
+      this.playLaunch();
+      this.playFireBell();
+    } else if (body === 'police') {
+      this.playLaunch();
+      this.playPoliceSiren();
+    } else if (body === 'shinkansen') {
+      this.playShinkansenHorn();
+    } else if (body === 'dump') {
+      this.playDumpHorn();
+    } else {
+      this.playLaunch();
+      this.playBoost();
+    }
+  }
+
+  /** Fire truck shiny bell "Kan-kan!" */
+  public playFireBell() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.14].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      over.type = 'triangle';
+      osc.frequency.setValueAtTime(1180, now + offset);
+      over.frequency.setValueAtTime(2360, now + offset);
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(0.18, now + offset + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
+      osc.connect(g);
+      over.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + offset);
+      over.start(now + offset);
+      osc.stop(now + offset + 0.2);
+      over.stop(now + offset + 0.2);
+    });
+  }
+
+  /** Fire truck water splash + bell! */
+  public playFireWater() {
+    this.playFireBell();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bufferSize = Math.floor(ctx.sampleRate * 0.35);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(900, now);
+    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.28);
+    filter.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    noise.connect(filter);
+    filter.connect(g);
+    g.connect(ctx.destination);
+    noise.start(now);
+  }
+
+  /** Cute toy police siren "Uuu-uuu!" */
+  public playPoliceSiren() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.linearRampToValueAtTime(980, now + 0.16);
+    osc.frequency.linearRampToValueAtTime(640, now + 0.32);
+    osc.frequency.linearRampToValueAtTime(980, now + 0.46);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.52);
+  }
+
+  /** Iconic bright Shinkansen two-tone bullet-train horn "Paaan!" */
+  public playShinkansenHorn() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.46);
+    });
+  }
+
+  /** Sturdy low dump-truck horn "Pooo-pooo!" */
+  public playDumpHorn() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.18].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 650;
+      osc.frequency.setValueAtTime(220, now + offset);
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(0.15, now + offset + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.16);
+    });
+  }
+
+  /** Dump truck tipping cargo blocks "Wiin + kara-kara-kara!" */
+  public playDumpTip() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const whirr = ctx.createOscillator();
+    const wg = ctx.createGain();
+    whirr.type = 'triangle';
+    whirr.frequency.setValueAtTime(240, now);
+    whirr.frequency.linearRampToValueAtTime(420, now + 0.18);
+    wg.gain.setValueAtTime(0.001, now);
+    wg.gain.linearRampToValueAtTime(0.12, now + 0.02);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    whirr.connect(wg);
+    wg.connect(ctx.destination);
+    whirr.start(now);
+    whirr.stop(now + 0.24);
+
+    [0.08, 0.14, 0.2, 0.26].forEach((dt, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const f = 560 + i * 110;
+      osc.frequency.setValueAtTime(f, now + dt);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.7, now + dt + 0.04);
+      g.gain.setValueAtTime(0.001, now + dt);
+      g.gain.linearRampToValueAtTime(0.14, now + dt + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.055);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + dt);
+      osc.stop(now + dt + 0.06);
+    });
+  }
+
+  /** Bulldozer blade scoop "Gashan!" */
+  public playBladeSmash() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(320, now);
+    filter.frequency.exponentialRampToValueAtTime(920, now + 0.14);
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + 0.14);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(filter);
+    filter.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  /** Fire ladder rising ratchet "Kachi-kachi-kiin!" */
+  public playLadderExtend() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [520, 660, 820, 1040].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.065);
+    });
+  }
+
+  /** Playful helicopter propeller hover "Fuwaaa!" */
+  public playPropellerHover() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.26);
+    lfo.frequency.setValueAtTime(26, now);
+    lfoG.gain.setValueAtTime(40, now);
+    lfo.connect(lfoG);
+    lfoG.connect(osc.frequency);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.32);
+    lfo.stop(now + 0.32);
+  }
+
+  /** Comical cartoon "Oops!" downward slide-whistle when falling into a gap */
+  public playOops() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.34);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  /** Cheerful balloon rescue float melody "Fuwa-fuwaa♪" */
+  public playRescueFloat() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [392, 493.88, 587.33, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.11;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t + 0.16);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.17, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
+  }
+
+  /** Cute rubber balloon "Pon!" when landing gently back at Start */
+  public playBalloonPop() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(840, now + 0.055);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
   }
 
   /** Playful original Pythagora-style celebration jingle + kusudama pop! */
