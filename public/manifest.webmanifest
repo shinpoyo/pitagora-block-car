@@ -1,6 +1,6 @@
 {
-  "name": "パチッと！ピタゴラ・ブロックカー",
-  "short_name": "ピタゴラカー",
+  "name": "パチッと！ブロックカー",
+  "short_name": "ブロックカー",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

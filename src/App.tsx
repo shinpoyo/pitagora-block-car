@@ -83,16 +83,13 @@ const STAGE_CARD_COLORS = ['p-green', 'p-blue', 'p-orange', 'p-red', 'p-yellow',
 type GarageTab = 'body' | 'wheel' | 'gadget' | 'driver' | 'paint';
 
 const LOGO_TILES: [string, string][] = [
-  ['ピ', 'lt-r'],
-  ['タ', 'lt-o'],
-  ['ゴ', 'lt-y'],
-  ['ラ', 'lt-g'],
-  ['ブ', 'lt-b'],
-  ['ロ', 'lt-p'],
-  ['ッ', 'lt-r'],
-  ['ク', 'lt-o'],
-  ['カ', 'lt-g'],
-  ['ー', 'lt-b']
+  ['ブ', 'lt-r'],
+  ['ロ', 'lt-o'],
+  ['ッ', 'lt-y'],
+  ['ク', 'lt-g'],
+  ['カ', 'lt-b'],
+  ['ー', 'lt-p'],
+  ['！', 'lt-r']
 ];
 
 export const App: React.FC = () => {
@@ -414,7 +411,7 @@ export const App: React.FC = () => {
         <img
           className="title-bg"
           src={`${import.meta.env.BASE_URL}art/lego3d-title-bg.jpg`}
-          alt="パチッと！ピタゴラ・ブロックカー"
+          alt="パチッと！ブロックカー"
         />
         <div className="stage-vignette" />
 

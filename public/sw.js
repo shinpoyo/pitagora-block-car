@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pitagora-block-car-v4';
+const CACHE_NAME = 'pitagora-block-car-v5';
 const CORE_ASSETS = [
   './',
   './index.html',

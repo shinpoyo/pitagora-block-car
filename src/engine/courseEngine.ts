@@ -40,56 +40,6 @@ interface DynamicPiece {
   rewindingFromRot?: THREE.Euler;
 }
 
-interface SwitchRuntime {
-  id: string;
-  x: number;
-  y: number;
-  capMesh: THREE.Object3D;
-  triggered: boolean;
-  cablePulses: THREE.Mesh[];
-  cablePath: THREE.Vector3[];
-  pulseProgress: number;
-}
-
-interface DominoRowRuntime {
-  id: string;
-  triggerBySwitchId?: string;
-  triggered: boolean;
-  elapsed: number;
-  armPivot: THREE.Group;
-  shelfCenterX: number;
-  shelfY: number;
-  dominoes: {
-    mesh: THREE.Object3D;
-    initPos: THREE.Vector3;
-    fallen: boolean;
-    fallAngle: number;
-    soundPlayed: boolean;
-  }[];
-  ball?: {
-    mesh: THREE.Object3D;
-    initPos: THREE.Vector3;
-    rolling: boolean;
-    progress: number;
-    waypoints: THREE.Vector3[];
-    opensDrawbridgeId?: string;
-    bridgeTriggered: boolean;
-  };
-}
-
-interface DrawbridgeRuntime {
-  id: string;
-  pivot: THREE.Group;
-  body: Matter.Body;
-  hingeX: number;
-  hingeY: number;
-  length: number;
-  startAngle: number;
-  openAngle: number;
-  currentAngle: number;
-  opening: boolean;
-}
-
 interface XylophoneKeyRuntime {
   slotId?: string;
   x: number;
@@ -189,9 +139,6 @@ export class CourseEngine {
   private callbacks: CourseCallbacks;
 
   private slots: SlotRuntime[] = [];
-  private switches: SwitchRuntime[] = [];
-  private dominoRows: DominoRowRuntime[] = [];
-  private drawbridges: DrawbridgeRuntime[] = [];
   private towerBricks: DynamicPiece[] = [];
   private xylophoneKeys: XylophoneKeyRuntime[] = [];
   private confetti: ConfettiPiece[] = [];
@@ -232,10 +179,8 @@ export class CourseEngine {
   private goalCelebrationTime = 0;
   private goalUiNotified = false;
 
-  // 4-year-old pacing & dramatic focus states!
-  private waitForContraptionTimer = 0; // Car politely pauses at switch while child watches dominoes -> marble -> drawbridge!
-  private focusPoint: THREE.Vector3 | null = null;
-  private crashSlowMoTimer = 0; // Brief playful slow-motion pop when smashing LEGO tower!
+  // Playful brief slow-motion pop when smashing a LEGO tower!
+  private crashSlowMoTimer = 0;
 
   // Camera pan & smooth follow (keeps bricks BIG even on portrait smartphones!)
   private editPanX = 0;
@@ -336,7 +281,7 @@ export class CourseEngine {
 
     this.actionCooldown = 0.42;
     const carPos = this.carVisual.root.position.clone();
-    const canApplyPhysics = this.waitForContraptionTimer <= 0 && !this.goalReached;
+    const canApplyPhysics = !this.goalReached && !this.activeElevatorSlot;
     const vel = this.carBody.velocity;
 
     // 1. Playful glowing tap ring bursting from the car so the child immediately sees their tap worked!
@@ -522,14 +467,13 @@ export class CourseEngine {
   private computeCameraPose(
     focusX: number,
     focusY: number,
-    mode: 'edit' | 'run' | 'contraption' | 'goal'
+    mode: 'edit' | 'run' | 'goal'
   ): { pos: THREE.Vector3; look: THREE.Vector3 } {
     const portrait = this.isPortraitMode();
 
     if (portrait) {
       // Portrait phone: BIG, zoomed-in, super readable bricks!
-      const z =
-        mode === 'contraption' ? 16.5 : mode === 'goal' ? 15.5 : mode === 'run' ? 18.0 : 21.5;
+      const z = mode === 'goal' ? 15.5 : mode === 'run' ? 18.0 : 21.5;
       const yOff = mode === 'edit' ? 5.6 : 5.0;
       return {
         pos: new THREE.Vector3(focusX - 0.8, focusY + yOff, z),
@@ -537,21 +481,13 @@ export class CourseEngine {
       };
     }
 
-    // Landscape phone / tablet / PC / TV: panoramic miniature diorama while editing, gentle close-up follow while running!
+    // Landscape phone / tablet / PC / TV: panoramic miniature diorama while editing, dynamic close-up follow while running!
     const aspectBoost = Math.max(1.0, 1.58 / Math.max(1.05, this.camera.aspect));
     if (mode === 'edit') {
       const z = (this.stage.cameraDistance - 1.4) * aspectBoost;
       return {
         pos: new THREE.Vector3(this.stage.cameraCenter.x - 2.0, this.stage.cameraCenter.y + 7.4, z),
         look: new THREE.Vector3(this.stage.cameraCenter.x + 0.3, this.stage.cameraCenter.y + 0.2, 0)
-      };
-    }
-
-    if (mode === 'contraption') {
-      const z = 16.2 * aspectBoost;
-      return {
-        pos: new THREE.Vector3(focusX - 1.2, focusY + 5.2, z),
-        look: new THREE.Vector3(focusX + 0.4, focusY + 0.2, 0)
       };
     }
 
@@ -563,7 +499,7 @@ export class CourseEngine {
       };
     }
 
-    // Running on landscape: gently zoom in so every bump, domino, and crash feels thrilling and clear!
+    // Running on landscape: gently zoom in so every jump, boost, and tower crash feels thrilling and clear!
     const z = 18.8 * aspectBoost;
     return {
       pos: new THREE.Vector3(focusX - 1.2, focusY + 5.8, z),
@@ -577,9 +513,6 @@ export class CourseEngine {
     }
     Matter.Composite.clear(this.matterEngine.world, false);
     this.slots = [];
-    this.switches = [];
-    this.dominoRows = [];
-    this.drawbridges = [];
     this.towerBricks = [];
     this.xylophoneKeys = [];
     this.confetti = [];
@@ -599,8 +532,6 @@ export class CourseEngine {
     this.goalReached = false;
     this.goalCelebrationTime = 0;
     this.goalUiNotified = false;
-    this.waitForContraptionTimer = 0;
-    this.focusPoint = null;
     this.crashSlowMoTimer = 0;
     this.actionCooldown = 0;
     this.sirenBoostTimer = 0;
@@ -765,234 +696,23 @@ export class CourseEngine {
       }
     });
 
-    // 3. Red Switches & Glowing Brick Cables
-    stage.switches.forEach((sw) => {
-      const swGroup = new THREE.Group();
-      swGroup.position.set(sw.x, sw.y, 0);
-
-      const base = createLegoBrick(1.05, 0.16, 1.15, LEGO_COLORS.darkGray, { studs: false });
-      base.position.y = 0.08;
-      swGroup.add(base);
-
-      const cap = new THREE.Group();
-      const capCyl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.46, 0.26, 20),
-        getPlasticMaterial(sw.color, { emissive: '#ff2222', emissiveIntensity: 0.25 })
-      );
-      capCyl.castShadow = true;
-      cap.add(capCyl);
-      cap.position.y = 0.29;
-      swGroup.add(cap);
-      this.stageRoot.add(swGroup);
-
-      const pts = sw.cablePoints.map(([cx, cy]) => new THREE.Vector3(cx, cy, -0.75));
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i];
-        const b = pts[i + 1];
-        const segLen = a.distanceTo(b);
-        const seg = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.1, 0.1, segLen, 10),
-          getPlasticMaterial(sw.color)
-        );
-        seg.position.copy(a).lerp(b, 0.5);
-        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-        this.stageRoot.add(seg);
-
-        const joint = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 10), getPlasticMaterial(sw.color));
-        joint.position.copy(a);
-        this.stageRoot.add(joint);
-      }
-
-      // Bright big glowing signal orbs that travel slowly along the cable!
-      const pulses: THREE.Mesh[] = [];
-      for (let k = 0; k < 3; k++) {
-        const pMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.22, 12, 12),
-          getPlasticMaterial('#fff066', { emissive: '#ffee33', emissiveIntensity: 1.8 })
-        );
-        pMesh.visible = false;
-        this.stageRoot.add(pMesh);
-        pulses.push(pMesh);
-      }
-
-      this.switches.push({
-        id: sw.id,
-        x: sw.x,
-        y: sw.y,
-        capMesh: cap,
-        triggered: false,
-        cablePulses: pulses,
-        cablePath: pts,
-        pulseProgress: 0
-      });
-    });
-
-    // 4. Upper Pythagora Domino Shelves & Rolling Silver Steel Marbles
-    const dominoColors = [
-      LEGO_COLORS.red,
-      LEGO_COLORS.orange,
-      LEGO_COLORS.yellow,
-      LEGO_COLORS.green,
-      LEGO_COLORS.blue,
-      LEGO_COLORS.purple
-    ];
-
-    stage.dominoRows.forEach((row) => {
-      const shelfZ = -1.25;
-      const shelfCenterX = row.startX + (row.count * row.spacing) / 2 - 0.15;
-      const shelf = createLegoBrick(row.shelfW, 0.3, 1.35, LEGO_COLORS.woodTan, {
-        studs: true,
-        studPitch: 0.45
-      });
-      shelf.position.set(shelfCenterX, row.y - 0.15, shelfZ);
-      this.stageRoot.add(shelf);
-
-      [-row.shelfW * 0.42, row.shelfW * 0.42].forEach((lx) => {
-        const legH = row.y - 0.3 - FLOOR_Y;
-        const leg = createLegoBrick(0.28, legH, 0.28, LEGO_COLORS.tan, { studs: false });
-        leg.position.set(shelfCenterX + lx, FLOOR_Y + legH / 2, shelfZ);
-        this.stageRoot.add(leg);
-      });
-
-      const armPivot = new THREE.Group();
-      armPivot.position.set(row.startX - 0.45, row.y, shelfZ);
-      const hub = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.18, 0.35, 16),
-        getPlasticMaterial(LEGO_COLORS.red)
-      );
-      hub.rotation.x = Math.PI / 2;
-      const armBar = createLegoBrick(0.2, 1.05, 0.22, LEGO_COLORS.red, { studs: false });
-      armBar.position.set(0, 0.52, 0);
-      armPivot.add(hub, armBar);
-      this.stageRoot.add(armPivot);
-
-      const dominoes: DominoRowRuntime['dominoes'] = [];
-      for (let i = 0; i < row.count; i++) {
-        const dx = row.startX + i * row.spacing;
-        const domPivot = new THREE.Group();
-        domPivot.position.set(dx, row.y, shelfZ);
-        const domMesh = createLegoBrick(0.2, 1.12, 0.58, dominoColors[i % dominoColors.length], {
-          studs: false
-        });
-        domMesh.position.y = 0.56;
-        domPivot.add(domMesh);
-        this.stageRoot.add(domPivot);
-        dominoes.push({
-          mesh: domPivot,
-          initPos: domPivot.position.clone(),
-          fallen: false,
-          fallAngle: 0,
-          soundPlayed: false
-        });
-      }
-
-      let ballRuntime: DominoRowRuntime['ball'];
-      if (row.hasEndBall) {
-        const ballStartX = row.startX + row.count * row.spacing + 0.15;
-        const ballStartY = row.y + 0.34;
-        const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 24), getChromeMaterial());
-        ballMesh.castShadow = true;
-        ballMesh.position.set(ballStartX, ballStartY, shelfZ);
-        this.stageRoot.add(ballMesh);
-
-        const chuteEndX = row.ballChuteEndX ?? ballStartX + 2.8;
-        const chuteEndY = row.ballChuteEndY ?? row.y - 1.4;
-        const chuteMid = new THREE.Vector3((ballStartX + chuteEndX) / 2, (row.y + chuteEndY) / 2 - 0.15, shelfZ);
-        const chuteLen = Math.hypot(chuteEndX - ballStartX, chuteEndY - row.y) + 0.3;
-        const chuteAngle = Math.atan2(chuteEndY - row.y, chuteEndX - ballStartX);
-        const chute = createLegoBrick(chuteLen, 0.22, 0.85, LEGO_COLORS.cream, { studs: false });
-        chute.position.copy(chuteMid);
-        chute.rotation.z = chuteAngle;
-        this.stageRoot.add(chute);
-
-        ballRuntime = {
-          mesh: ballMesh,
-          initPos: ballMesh.position.clone(),
-          rolling: false,
-          progress: 0,
-          waypoints: [
-            new THREE.Vector3(ballStartX, ballStartY, shelfZ),
-            new THREE.Vector3(chuteEndX, chuteEndY + 0.25, shelfZ),
-            new THREE.Vector3(chuteEndX + 0.45, Math.max(FLOOR_Y + 0.35, chuteEndY - 1.3), shelfZ + 0.45)
-          ],
-          opensDrawbridgeId: row.opensDrawbridgeId,
-          bridgeTriggered: false
-        };
-      }
-
-      this.dominoRows.push({
-        id: row.id,
-        triggerBySwitchId: row.triggerBySwitchId,
-        triggered: false,
-        elapsed: 0,
-        armPivot,
-        shelfCenterX,
-        shelfY: row.y,
-        dominoes,
-        ball: ballRuntime
-      });
-    });
-
-    // 5. Red Drawbridges
-    stage.drawbridges.forEach((db) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(db.hingeX, db.hingeY, 0);
-
-      const deck = createLegoBrick(db.length, 0.36, 2.05, db.color, { studs: true, studPitch: 0.5 });
-      deck.position.set(db.length / 2, 0, 0);
-      pivot.add(deck);
-
-      const hingeCyl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.24, 2.25, 16),
-        getPlasticMaterial(LEGO_COLORS.yellow)
-      );
-      hingeCyl.rotation.x = Math.PI / 2;
-      pivot.add(hingeCyl);
-
-      pivot.rotation.z = db.startAngle;
-      this.stageRoot.add(pivot);
-
-      const midX = db.hingeX + Math.cos(db.startAngle) * (db.length / 2);
-      const midY = db.hingeY + Math.sin(db.startAngle) * (db.length / 2);
-      const phy = toPhy(midX, midY);
-      const body = Matter.Bodies.rectangle(phy.x, phy.y, db.length * PHY_SCALE, 0.36 * PHY_SCALE, {
-        isStatic: true,
-        angle: -db.startAngle,
-        friction: 0.08
-      });
-      Matter.Composite.add(this.matterEngine.world, body);
-
-      this.drawbridges.push({
-        id: db.id,
-        pivot,
-        body,
-        hingeX: db.hingeX,
-        hingeY: db.hingeY,
-        length: db.length,
-        startAngle: db.startAngle,
-        openAngle: db.openAngle,
-        currentAngle: db.startAngle,
-        opening: false
-      });
-    });
-
-    // 6. Fixed Stage Towers
+    // 3. Fixed Stage Towers
     stage.towers.forEach((tw) => {
       this.spawnTowerBricks(tw.x, tw.baseY, tw.cols, tw.rows);
     });
 
-    // 7. Fixed Stage Xylophone
+    // 4. Fixed Stage Xylophone
     if (stage.xylophone) {
       this.spawnXylophoneKeys(stage.xylophone.x, stage.xylophone.y, stage.xylophone.keys, 0.39);
     }
 
-    // 8. Checkered Flag Arch & Golden Kusudama Goal
+    // 5. Checkered Flag Arch & Golden Kusudama Goal
     this.buildGoalArch(stage.goal.x, stage.goal.y);
 
-    // 9. Predicted Route Dotted Preview Group (visible while editing!)
+    // 6. Predicted Route Dotted Preview Group (visible while editing!)
     this.stageRoot.add(this.routePreviewGroup);
 
-    // 10. Build Player's Custom 3D LEGO Vehicle
+    // 7. Build Player's Custom 3D LEGO Vehicle
     this.rebuildCar();
     this.emitSlots();
   }
@@ -1618,8 +1338,6 @@ export class CourseEngine {
       tb.rewindingFromRot = tb.mesh.rotation.clone();
     });
 
-    this.waitForContraptionTimer = 0;
-    this.focusPoint = null;
     this.crashSlowMoTimer = 0;
     this.rewindProgress = 0;
     this.setRunState('rewinding');
@@ -1648,37 +1366,6 @@ export class CourseEngine {
       this.stageRoot.remove(this.rescueBalloonsGroup);
       this.rescueBalloonsGroup = null;
     }
-
-    this.switches.forEach((sw) => {
-      sw.triggered = false;
-      sw.capMesh.position.y = 0.29;
-      sw.pulseProgress = 0;
-      sw.cablePulses.forEach((p) => (p.visible = false));
-    });
-
-    this.dominoRows.forEach((row) => {
-      row.triggered = false;
-      row.elapsed = 0;
-      row.armPivot.rotation.z = 0;
-      row.dominoes.forEach((d) => {
-        d.fallen = false;
-        d.fallAngle = 0;
-        d.soundPlayed = false;
-        d.mesh.rotation.z = 0;
-      });
-      if (row.ball) {
-        row.ball.rolling = false;
-        row.ball.progress = 0;
-        row.ball.bridgeTriggered = false;
-        row.ball.mesh.position.copy(row.ball.initPos);
-      }
-    });
-
-    this.drawbridges.forEach((db) => {
-      db.opening = false;
-      db.currentAngle = db.startAngle;
-      this.syncDrawbridgePhysics(db);
-    });
 
     this.towerBricks.forEach((tb) => {
       tb.scattered = false;
@@ -1742,8 +1429,6 @@ export class CourseEngine {
     this.goalReached = false;
     this.goalCelebrationTime = 0;
     this.goalUiNotified = false;
-    this.waitForContraptionTimer = 0;
-    this.focusPoint = null;
     this.crashSlowMoTimer = 0;
     this.rocketSoundPlayed = false;
     this.lastCrashSoundAt = -1;
@@ -1767,20 +1452,11 @@ export class CourseEngine {
         .filter((s) => !s.placedPart && (s.def.row ?? 0) === 0)
         .sort((a, b) => Math.abs(a.def.x - this.rescueFallX!) - Math.abs(b.def.x - this.rescueFallX!))[0];
       if (nearestEmpty) {
-        this.editPanX = THREE.MathUtils.clamp(nearestEmpty.def.x, -7.8, 9.2);
+        this.editPanX = THREE.MathUtils.clamp(nearestEmpty.def.x, -7.8, 10.6);
       }
       this.rescueFallX = null;
     }
     this.emitHudTelemetry(true);
-  }
-
-  private syncDrawbridgePhysics(db: DrawbridgeRuntime) {
-    db.pivot.rotation.z = db.currentAngle;
-    const midX = db.hingeX + Math.cos(db.currentAngle) * (db.length / 2);
-    const midY = db.hingeY + Math.sin(db.currentAngle) * (db.length / 2);
-    const phy = toPhy(midX, midY);
-    Matter.Body.setPosition(db.body, phy);
-    Matter.Body.setAngle(db.body, -db.currentAngle);
   }
 
   private spawnGoalConfetti(gx: number, gy: number) {
@@ -1986,13 +1662,14 @@ export class CourseEngine {
         }
       }
     });
-    if (hitAny && this.elapsed - this.lastCrashSoundAt > 0.25) {
+    if (hitAny && this.elapsed - this.lastCrashSoundAt > 0.22) {
       this.lastCrashSoundAt = this.elapsed;
       soundEngine.playCrash();
+      this.spawnStarBurst(originX + 0.5, originY + 0.9, [LEGO_COLORS.yellow, LEGO_COLORS.red, LEGO_COLORS.orange, LEGO_COLORS.cyanGlow], 10);
       if (this.carConfig.gadget === 'blade') {
         this.bladeSwingTimer = 0.55;
       }
-      this.crashSlowMoTimer = 0.32;
+      this.crashSlowMoTimer = 0.22;
     }
   }
 
@@ -2051,8 +1728,6 @@ export class CourseEngine {
     this.rescueBalloonsGroup = group;
 
     soundEngine.playRescueFloat();
-    this.waitForContraptionTimer = 0;
-    this.focusPoint = null;
     this.crashSlowMoTimer = 0;
     this.setRunState('rescuing');
   }
@@ -2083,27 +1758,22 @@ export class CourseEngine {
       waypoints.push({ x: p.x, y: p.y + 0.25 + carOffsetY });
     });
 
-    // 2. Group slots by X column left-to-right
+    // 2. Group slots by X column left-to-right (supports spring valley-jumps!)
     const colXs = Array.from(new Set(this.slots.map((s) => Number(s.def.x.toFixed(2))))).sort((a, b) => a - b);
     let curFloor = 0; // 0 = ground, 1 = 2nd floor
     let routeBroken = false;
+    let springVaultReady = false;
     let cursorX = preSlots.length > 0 ? preSlots[preSlots.length - 1].x : this.stage.carStart.x + 2.5;
 
     for (const cx of colXs) {
       if (routeBroken) break;
 
-      // Include any intermediate fixed platforms or drawbridges between cursorX and this slot column
+      // Include any intermediate fixed platforms between cursorX and this slot column
       const midPlatforms = this.stage.platforms
         .filter((p) => p.x > cursorX + 0.5 && p.x < cx - 0.8)
         .sort((a, b) => a.x - b.x);
       midPlatforms.forEach((p) => {
         waypoints.push({ x: p.x, y: p.y + 0.25 + carOffsetY });
-      });
-      this.stage.drawbridges.forEach((db) => {
-        const dbMid = db.hingeX + db.length / 2;
-        if (dbMid > cursorX + 0.3 && dbMid < cx - 0.5) {
-          waypoints.push({ x: dbMid, y: db.hingeY + 0.18 + carOffsetY });
-        }
       });
 
       const colSlots = this.slots.filter((s) => Math.abs(s.def.x - cx) < 0.05);
@@ -2120,7 +1790,6 @@ export class CourseEngine {
         } else if (groundSlot?.placedPart === 'slope_down') {
           activeSlot = groundSlot;
         } else if (groundSlot?.placedPart) {
-          // Drop gracefully back to ground slot!
           curFloor = 0;
           activeSlot = groundSlot;
         }
@@ -2131,6 +1800,15 @@ export class CourseEngine {
       }
 
       if (!activeSlot || !activeSlot.placedPart) {
+        if (springVaultReady) {
+          // Spring jump cleanly vaults right over a 1-column canyon gap!
+          springVaultReady = false;
+          const yBase = curFloor === 1 ? uY : gY;
+          waypoints.push({ x: cx, y: yBase + 1.15 });
+          waypoints.push({ x: cx + w * 0.42, y: yBase + 0.35 });
+          cursorX = cx;
+          continue;
+        }
         // Empty gap! Add soft amber curve drooping gently into the missing slot so child knows right where to build!
         const yNow = curFloor === 1 ? uY : gY;
         waypoints.push({ x: cx - w * 0.35, y: yNow, gap: true });
@@ -2140,6 +1818,7 @@ export class CourseEngine {
         break;
       }
 
+      springVaultReady = false;
       const part = activeSlot.placedPart;
       if (part === 'ramp') {
         waypoints.push({ x: cx - w * 0.42, y: gY });
@@ -2160,8 +1839,8 @@ export class CourseEngine {
       } else if (part === 'spring') {
         const yBase = curFloor === 1 ? uY : gY;
         waypoints.push({ x: cx - w * 0.35, y: yBase });
-        waypoints.push({ x: cx + w * 0.12, y: yBase + 1.35 });
-        waypoints.push({ x: cx + w * 0.55, y: yBase + 0.85 });
+        waypoints.push({ x: cx + w * 0.12, y: yBase + 1.45 });
+        springVaultReady = true;
       } else {
         const yBase = curFloor === 1 ? uY : gY;
         waypoints.push({ x: cx - w * 0.35, y: yBase });
@@ -2315,15 +1994,13 @@ export class CourseEngine {
     const pos = fromPhy(this.carBody.position.x, this.carBody.position.y);
     const vel = this.carBody.velocity;
 
-    // Dramatic NHK PythagoraSwitch pause: while watching the domino -> marble -> drawbridge chain
-    // OR while riding a smooth vertical LEGO Elevator up to the 2nd floor!
-    const isWatchingContraption = this.waitForContraptionTimer > 0;
+    // Non-stop LEGO Car Action! Only pauses gently while riding a vertical LEGO Elevator up to the 2nd floor!
     const isRidingElevator = Boolean(this.activeElevatorSlot && this.activeElevatorSlot.elevatorState === 'rising');
 
     if (isRidingElevator && this.activeElevatorSlot) {
       const es = this.activeElevatorSlot;
       const riseH = es.elevatorRiseHeight ?? SANDBOX_CELL_H;
-      es.elevatorProgress = Math.min(1, (es.elevatorProgress ?? 0) + rawDt / 1.05);
+      es.elevatorProgress = Math.min(1, (es.elevatorProgress ?? 0) + rawDt / 1.0);
       const p = es.elevatorProgress;
       const smooth = p * p * (3 - 2 * p);
       const liftY = smooth * riseH;
@@ -2346,15 +2023,7 @@ export class CourseEngine {
         this.activeElevatorSlot = null;
         soundEngine.playElevatorArrive();
         this.spawnStarBurst(es.def.x, es.def.y + liftY + 1.0, [LEGO_COLORS.yellow, LEGO_COLORS.lime, LEGO_COLORS.white], 10);
-        Matter.Body.setVelocity(this.carBody, { x: 3.45, y: -0.12 });
-      }
-    } else if (isWatchingContraption) {
-      this.waitForContraptionTimer = Math.max(0, this.waitForContraptionTimer - rawDt);
-      Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.8, y: vel.y });
-      if (this.waitForContraptionTimer <= 0) {
-        this.focusPoint = null;
-        soundEngine.playLaunch();
-        Matter.Body.setVelocity(this.carBody, { x: 3.1, y: 0 });
+        Matter.Body.setVelocity(this.carBody, { x: 3.55, y: -0.12 });
       }
     } else if (!this.goalReached) {
       // Friendly, calm 4-year-old cruise-control pace (~6-8 seconds per stage, NEVER stalls on static friction!)
@@ -2365,10 +2034,13 @@ export class CourseEngine {
       if (this.carConfig.gadget === 'rocket') targetSpeed += 0.4;
       if (this.carConfig.wheel === 'crawler') targetSpeed += 0.3;
 
-      if (pos.y > FLOOR_Y + 0.95) {
+      const staticBodies = Matter.Composite.allBodies(this.matterEngine.world).filter((b) => b.isStatic);
+      const isGrounded = Matter.Query.collides(this.carBody, staticBodies).length > 0;
+
+      if (pos.y > FLOOR_Y + 0.95 && isGrounded) {
         if (vel.x < targetSpeed) {
-          // Smooth cruise motor smoothly overcomes slopes and static friction after switch pauses!
-          const isClimbing = this.carBody.angle < -0.1;
+          // Smooth cruise motor smoothly overcomes slopes and static friction ONLY while wheels touch a surface!
+          const isClimbing = this.carBody.angle < -0.14;
           const climbBoost = isClimbing ? (this.carConfig.wheel === 'crawler' ? 1.0 : 0.7) : 0;
           const nextVx = THREE.MathUtils.lerp(vel.x, targetSpeed + climbBoost, Math.min(1, rawDt * 7.5));
           const nextVy = isClimbing ? Math.min(vel.y, -0.38) : vel.y;
@@ -2424,42 +2096,7 @@ export class CourseEngine {
     this.carVisual.driverGroup.position.y =
       this.baseDriverY + Math.abs(Math.sin(this.elapsed * 10)) * 0.06;
 
-    // 1. Check Red Switches -> Start clear, watchable Pythagora chain!
-    this.switches.forEach((sw) => {
-      if (!sw.triggered && Math.abs(newPos.x - sw.x) < 1.15 && Math.abs(newPos.y - sw.y) < 1.4) {
-        sw.triggered = true;
-        sw.capMesh.position.y = 0.16;
-        soundEngine.playSwitch();
-
-        this.dominoRows.forEach((row) => {
-          if (row.triggerBySwitchId === sw.id) {
-            row.triggered = true;
-            // Pause the car briefly & swing the camera smoothly to watch the domino -> marble -> drawbridge chain!
-            const hasBridge = Boolean(row.ball?.opensDrawbridgeId);
-            this.waitForContraptionTimer = hasBridge ? 2.55 : 1.75;
-            this.focusPoint = new THREE.Vector3(row.shelfCenterX, row.shelfY - 0.5, 0);
-          }
-        });
-      }
-      if (sw.triggered) {
-        sw.pulseProgress += rawDt * 1.15;
-        sw.cablePulses.forEach((p, idx) => {
-          const t = (sw.pulseProgress - idx * 0.25) % 1.3;
-          if (t >= 0 && t <= 1 && sw.cablePath.length >= 2) {
-            p.visible = true;
-            const totalSegs = sw.cablePath.length - 1;
-            const scaled = t * totalSegs;
-            const segIdx = Math.min(totalSegs - 1, Math.floor(scaled));
-            const localT = scaled - segIdx;
-            p.position.lerpVectors(sw.cablePath[segIdx], sw.cablePath[segIdx + 1], localT);
-          } else {
-            p.visible = false;
-          }
-        });
-      }
-    });
-
-    // 2. Check Interactive Placed Slots (Spring, Booster, Dominoes)
+    // 1. Check Interactive Placed Course Parts (Spring, Booster, Dominoes, Elevator, Seesaw, Windmill!)
     this.slots.forEach((slot) => {
       if (slot.placedPart === 'spring') {
         if (
@@ -2469,12 +2106,13 @@ export class CourseEngine {
         ) {
           slot.springBounceTimer = 0.6;
           soundEngine.playSpring();
-          // Floaty, readable big jump arc tuned for gentle 0.82 gravity!
-          let jumpY = -5.75;
-          if (this.carConfig.wheel === 'big') jumpY -= 0.45;
-          if (this.carConfig.gadget === 'propeller') jumpY -= 0.55;
-          const boostX = this.carConfig.gadget === 'rocket' ? 4.35 : 3.8;
-          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x * 0.9, boostX), y: jumpY });
+          this.spawnStarBurst(slot.def.x, slot.def.y + 0.7, [LEGO_COLORS.yellow, LEGO_COLORS.red, LEGO_COLORS.white], 10);
+          // Juicy, floaty big jump arc tuned to soar cleanly over a valley gap!
+          let jumpY = -6.0;
+          if (this.carConfig.wheel === 'big') jumpY -= 0.4;
+          if (this.carConfig.gadget === 'propeller') jumpY -= 0.45;
+          const boostX = this.carConfig.gadget === 'rocket' ? 4.85 : 4.45;
+          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x * 0.95, boostX), y: jumpY });
         }
         if (slot.springBounceTimer > 0) {
           slot.springBounceTimer = Math.max(0, slot.springBounceTimer - rawDt);
@@ -2494,7 +2132,9 @@ export class CourseEngine {
         ) {
           slot.boosterCooldown = 0.7;
           soundEngine.playBoost();
-          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x, 5.4), y: Math.min(vel.y, -0.3) });
+          this.spawnSpeedWaves(newPos.x - 0.8, newPos.y + 0.35);
+          this.spawnStarBurst(slot.def.x, slot.def.y + 0.6, [LEGO_COLORS.cyanGlow, LEGO_COLORS.yellow], 8);
+          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x, 5.6), y: Math.min(vel.y, -0.25) });
         }
       }
 
@@ -2631,65 +2271,7 @@ export class CourseEngine {
       }
     }
 
-    // 3. Upper Domino Chains & Rolling Silver Steel Marbles (Clear, rhythmic 4-year-old tempo!)
-    this.dominoRows.forEach((row) => {
-      if (!row.triggered) return;
-      row.elapsed += rawDt;
-      row.armPivot.rotation.z = Math.max(-0.95, -row.elapsed * 3.8);
-
-      // Each domino tips every 0.19s — "Pata, pata, pata, pata, pata, pata!"
-      row.dominoes.forEach((d, idx) => {
-        const triggerTime = 0.28 + idx * 0.19;
-        if (row.elapsed >= triggerTime) {
-          if (!d.soundPlayed) {
-            d.soundPlayed = true;
-            soundEngine.playDomino(idx);
-          }
-          d.fallen = true;
-          const targetAngle = idx === row.dominoes.length - 1 ? -1.35 : -1.12;
-          d.fallAngle = Math.max(targetAngle, d.fallAngle - rawDt * 4.5);
-          d.mesh.rotation.z = d.fallAngle;
-        }
-      });
-
-      // Silver steel marble rolls steadily down the chute!
-      const ballStartAt = 0.28 + row.dominoes.length * 0.19;
-      if (row.ball && row.elapsed >= ballStartAt) {
-        row.ball.rolling = true;
-      }
-      if (row.ball && row.ball.rolling) {
-        row.ball.progress = Math.min(1, row.ball.progress + rawDt * 0.92);
-        const wps = row.ball.waypoints;
-        if (row.ball.progress < 0.68) {
-          const t = row.ball.progress / 0.68;
-          row.ball.mesh.position.lerpVectors(wps[0], wps[1], t * t);
-        } else {
-          const t = (row.ball.progress - 0.68) / 0.32;
-          row.ball.mesh.position.lerpVectors(wps[1], wps[2], t);
-          if (!row.ball.bridgeTriggered && row.ball.opensDrawbridgeId) {
-            row.ball.bridgeTriggered = true;
-            const bridge = this.drawbridges.find((b) => b.id === row.ball!.opensDrawbridgeId);
-            if (bridge) {
-              bridge.opening = true;
-              soundEngine.playSwitch();
-              // Pan focus down onto the drawbridge lowering!
-              this.focusPoint = new THREE.Vector3(bridge.hingeX + bridge.length / 2, bridge.hingeY + 0.5, 0);
-            }
-          }
-        }
-        row.ball.mesh.rotation.z -= rawDt * 6;
-      }
-    });
-
-    // 4. Lower Drawbridges smoothly (visible, satisfying "Gatan!" drop)
-    this.drawbridges.forEach((db) => {
-      if (db.opening && db.currentAngle > db.openAngle) {
-        db.currentAngle = Math.max(db.openAngle, db.currentAngle - rawDt * 2.2);
-        this.syncDrawbridgePhysics(db);
-      }
-    });
-
-    // 5. 3D Slapstick LEGO Tower Crashes with brief slow-motion pop!
+    // 2. 3D Slapstick LEGO Tower Crashes with brief slow-motion pop!
     const crashReach = this.carConfig.gadget === 'blade' ? 2.1 : 1.45;
     const powerMult =
       this.carConfig.gadget === 'blade' ? 1.75 : this.carConfig.wheel === 'crawler' ? 1.2 : 0.98;
@@ -2749,8 +2331,8 @@ export class CourseEngine {
       this.callbacks.onGoalReached(this.stage.id);
     }
 
-    // 8. Cheerful Balloon Rescue if the car falls into a gap, flips over, or stalls!
-    if (!this.goalReached && !isWatchingContraption && !isRidingElevator) {
+    // 5. Cheerful Balloon Rescue if the car falls into a gap, flips over, or stalls!
+    if (!this.goalReached && !isRidingElevator) {
       const fallenToFloor = newPos.y < FLOOR_Y + 1.05;
       const pastGoalRight = newPos.x > this.stage.goal.x + 4.0;
       const flippedOrStuck =
@@ -3086,7 +2668,7 @@ export class CourseEngine {
       }
     }
 
-    // Dynamic NHK-PythagoraSwitch Camera Director!
+    // Dynamic Non-Stop Action Camera Director!
     let targetPose: { pos: THREE.Vector3; look: THREE.Vector3 };
     if (this.runState === 'goal') {
       targetPose = this.computeCameraPose(this.stage.goal.x, this.stage.goal.y + 0.8, 'goal');
@@ -3095,19 +2677,15 @@ export class CourseEngine {
       const ry = this.carVisual ? this.carVisual.root.position.y : this.stage.carStart.y;
       targetPose = this.computeCameraPose(rx, Math.max(0.6, ry * 0.65), 'run');
     } else if (this.runState === 'running') {
-      if (this.focusPoint) {
-        targetPose = this.computeCameraPose(this.focusPoint.x, this.focusPoint.y, 'contraption');
-      } else {
-        const carX =
-          this.carVisual && Number.isFinite(this.carVisual.root.position.x)
-            ? this.carVisual.root.position.x
-            : this.stage.cameraCenter.x;
-        const carY =
-          this.carVisual && Number.isFinite(this.carVisual.root.position.y)
-            ? THREE.MathUtils.clamp(this.carVisual.root.position.y, -0.5, 3.0)
-            : this.stage.cameraCenter.y;
-        targetPose = this.computeCameraPose(carX + 1.0, carY * 0.55 + 0.4, 'run');
-      }
+      const carX =
+        this.carVisual && Number.isFinite(this.carVisual.root.position.x)
+          ? this.carVisual.root.position.x
+          : this.stage.cameraCenter.x;
+      const carY =
+        this.carVisual && Number.isFinite(this.carVisual.root.position.y)
+          ? THREE.MathUtils.clamp(this.carVisual.root.position.y, -0.5, 3.0)
+          : this.stage.cameraCenter.y;
+      targetPose = this.computeCameraPose(carX + 1.0, carY * 0.55 + 0.4, 'run');
     } else {
       targetPose = this.computeCameraPose(this.editPanX, this.stage.cameraCenter.y, 'edit');
     }

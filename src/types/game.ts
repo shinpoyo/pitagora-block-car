@@ -67,38 +67,6 @@ export interface StagePlatformDef {
   pillarColor?: string;
 }
 
-export interface StageDominoRowDef {
-  id: string;
-  startX: number;
-  y: number;
-  count: number;
-  spacing: number;
-  shelfW: number;
-  triggerBySwitchId?: string;
-  hasEndBall?: boolean;
-  ballChuteEndX?: number;
-  ballChuteEndY?: number;
-  opensDrawbridgeId?: string;
-}
-
-export interface StageSwitchDef {
-  id: string;
-  x: number;
-  y: number;
-  color: string;
-  cablePoints: [number, number][];
-}
-
-export interface StageDrawbridgeDef {
-  id: string;
-  hingeX: number;
-  hingeY: number;
-  length: number;
-  color: string;
-  startAngle: number;
-  openAngle: number;
-}
-
 export interface StageTowerDef {
   x: number;
   baseY: number;
@@ -114,9 +82,6 @@ export interface StageDefinition {
   carStart: { x: number; y: number };
   platforms: StagePlatformDef[];
   slots: StageSlotDef[];
-  switches: StageSwitchDef[];
-  dominoRows: StageDominoRowDef[];
-  drawbridges: StageDrawbridgeDef[];
   towers: StageTowerDef[];
   xylophone?: { x: number; y: number; keys: number };
   goal: { x: number; y: number };
