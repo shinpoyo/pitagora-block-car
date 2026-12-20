@@ -51,13 +51,18 @@ const BUILDER_TOOLS: BuilderToolType[] = [
   'bridge',
   'ramp',
   'slope_down',
+  'elevator',
   'spring',
+  'seesaw',
+  'windmill',
   'booster',
   'domino',
   'tower',
   'xylophone',
   'eraser'
 ];
+
+const STAGE_CARD_COLORS = ['p-green', 'p-blue', 'p-orange', 'p-red', 'p-yellow', 'p-purple'];
 
 const SANDBOX_STORAGE_KEY = 'pitagora-block-car-sandbox-v1';
 
@@ -130,6 +135,9 @@ export const App: React.FC = () => {
 
     const stageToLoad = isSandboxMode ? SANDBOX_STAGE : STAGES[stageIdx];
     const initialSlots = isSandboxMode ? sandboxSlots : undefined;
+    const defaultTool: BuilderToolType =
+      (!isSandboxMode && stageToLoad.slots.find((s) => s.recommended)?.recommended) || selectedTool;
+    setSelectedTool(defaultTool);
 
     const engine = new CourseEngine(
       courseHostRef.current,
@@ -163,7 +171,7 @@ export const App: React.FC = () => {
       },
       initialSlots
     );
-    engine.setSelectedTool(selectedTool);
+    engine.setSelectedTool(defaultTool);
     courseEngineRef.current = engine;
 
     return () => {
@@ -637,12 +645,13 @@ export const App: React.FC = () => {
           {STAGES.map((st, idx) => (
             <div
               key={st.id}
+              className="star-bar-item"
               style={{
-                transform: !isSandboxMode && idx === stageIdx ? 'scale(1.22)' : 'scale(0.92)',
+                transform: !isSandboxMode && idx === stageIdx ? 'scale(1.24)' : 'scale(0.9)',
                 transition: 'transform 0.15s ease'
               }}
             >
-              <IconStar filled={Boolean(clearedStages[st.id])} size="24px" />
+              <IconStar filled={Boolean(clearedStages[st.id])} size="20px" />
             </div>
           ))}
           <div
@@ -897,7 +906,7 @@ export const App: React.FC = () => {
         <div className="modal-backdrop" onClick={() => setShowStageMap(false)}>
           <div className="stage-picker-panel" onClick={(e) => e.stopPropagation()}>
             {STAGES.map((st, idx) => {
-              const colorClass = idx === 0 ? 'p-green' : idx === 1 ? 'p-blue' : 'p-orange';
+              const colorClass = STAGE_CARD_COLORS[idx % STAGE_CARD_COLORS.length];
               return (
                 <button
                   key={st.id}

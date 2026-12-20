@@ -113,12 +113,35 @@ interface SlotRuntime {
   springBounceTimer: number;
   boosterCooldown: number;
   boosterArrows?: THREE.Object3D[];
+  // Elevator runtime
+  elevatorDeckMesh?: THREE.Object3D;
+  elevatorBody?: Matter.Body;
+  elevatorState?: 'idle' | 'rising' | 'top';
+  elevatorProgress?: number;
+  elevatorRiseHeight?: number;
+  // Seesaw runtime
+  seesawPivot?: THREE.Group;
+  seesawBallMesh?: THREE.Object3D;
+  seesawBody?: Matter.Body;
+  seesawTriggered?: boolean;
+  seesawTipProgress?: number;
+  // Windmill runtime
+  windmillRotor?: THREE.Group;
+  windmillTriggered?: boolean;
+  windmillSpinVel?: number;
   snapAnimProgress: number;
   slotDominoes?: {
     mesh: THREE.Object3D;
     fallen: boolean;
     fallAngle: number;
   }[];
+}
+
+interface SeesawProjectile {
+  mesh: THREE.Object3D;
+  vel: THREE.Vector3;
+  age: number;
+  hitChecked: boolean;
 }
 
 interface ConfettiPiece {
@@ -173,6 +196,8 @@ export class CourseEngine {
   private xylophoneKeys: XylophoneKeyRuntime[] = [];
   private confetti: ConfettiPiece[] = [];
   private fxParticles: FxParticle[] = [];
+  private seesawProjectiles: SeesawProjectile[] = [];
+  private activeElevatorSlot: SlotRuntime | null = null;
   private routePreviewGroup = new THREE.Group();
   private routeDots: { mesh: THREE.Mesh; isGap: boolean; index: number }[] = [];
 
@@ -286,7 +311,7 @@ export class CourseEngine {
 
   public panCamera(deltaX: number) {
     if (this.runState !== 'editing') return;
-    this.editPanX = THREE.MathUtils.clamp(this.editPanX + deltaX, -7.8, 9.2);
+    this.editPanX = THREE.MathUtils.clamp(this.editPanX + deltaX, -7.8, 10.6);
     this.emitHudTelemetry(true);
   }
 
@@ -295,7 +320,7 @@ export class CourseEngine {
     if (this.runState !== 'editing') return;
     const clamped = THREE.MathUtils.clamp(norm, 0, 1);
     const minX = -7.8;
-    const maxX = 9.2;
+    const maxX = 10.6;
     this.editPanX = minX + clamped * (maxX - minX);
     this.emitHudTelemetry(true);
   }
@@ -434,6 +459,7 @@ export class CourseEngine {
 
   private setRunState(next: CourseRunState) {
     this.runState = next;
+    soundEngine.setBgmMode(next === 'running' ? 'running' : 'calm');
     this.callbacks.onRunStateChange(next);
   }
 
@@ -473,7 +499,7 @@ export class CourseEngine {
       viewportSpanNorm,
       carNorm,
       slots: this.slots
-        .filter((s) => (s.def.row ?? 0) === 0 || Boolean(s.placedPart))
+        .filter((s) => (s.def.row ?? 0) === 0 || Boolean(s.placedPart) || Boolean(s.def.recommended))
         .map((s) => ({
           id: s.def.id,
           norm: toNorm(s.def.x),
@@ -558,6 +584,8 @@ export class CourseEngine {
     this.xylophoneKeys = [];
     this.confetti = [];
     this.fxParticles = [];
+    this.seesawProjectiles = [];
+    this.activeElevatorSlot = null;
     this.routeDots = [];
     while (this.routePreviewGroup.children.length > 0) {
       this.routePreviewGroup.remove(this.routePreviewGroup.children[0]);
@@ -660,24 +688,25 @@ export class CourseEngine {
     // 2. Buildable Snap-Grid Hologram Slots (1st Floor & 2nd Floor)
     stage.slots.forEach((slotDef) => {
       const isUpper = (slotDef.row ?? 0) > 0;
+      const isBonusUpper = isUpper && !slotDef.recommended && !slotDef.defaultPart;
       const holo = new THREE.Group();
       holo.position.set(slotDef.x, slotDef.y, 0);
 
       const ghostBrick = createLegoBrick(slotDef.width * 0.94, 0.44, 2.0, LEGO_COLORS.cyanGlow, {
-        studs: !isUpper,
+        studs: !isBonusUpper,
         studPitch: 0.5,
         transparent: true,
-        opacity: isUpper ? 0.22 : 0.52,
+        opacity: isBonusUpper ? 0.22 : 0.52,
         emissive: '#00bfff',
-        emissiveIntensity: isUpper ? 0.35 : 0.82,
+        emissiveIntensity: isBonusUpper ? 0.35 : 0.82,
         castShadow: false
       });
       holo.add(ghostBrick);
 
       const holoEdgeMat = new THREE.LineBasicMaterial({
-        color: isUpper ? '#38bdf8' : '#0077dd',
+        color: isBonusUpper ? '#38bdf8' : '#0077dd',
         transparent: true,
-        opacity: isUpper ? 0.58 : 0.95
+        opacity: isBonusUpper ? 0.58 : 0.95
       });
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(slotDef.width * 0.96, 0.48, 2.06)),
@@ -1134,6 +1163,20 @@ export class CourseEngine {
     slot.springPadMesh = undefined;
     slot.slotDominoes = undefined;
     slot.boosterArrows = undefined;
+    slot.elevatorDeckMesh = undefined;
+    slot.elevatorBody = undefined;
+    slot.elevatorState = undefined;
+    slot.elevatorProgress = undefined;
+    slot.elevatorRiseHeight = undefined;
+    slot.seesawPivot = undefined;
+    slot.seesawBallMesh = undefined;
+    slot.seesawBody = undefined;
+    slot.seesawTriggered = undefined;
+    slot.seesawTipProgress = undefined;
+    slot.windmillRotor = undefined;
+    slot.windmillTriggered = undefined;
+    slot.windmillSpinVel = undefined;
+    if (this.activeElevatorSlot === slot) this.activeElevatorSlot = null;
 
     for (let i = this.towerBricks.length - 1; i >= 0; i--) {
       if (this.towerBricks[i].slotId === slot.def.id) {
@@ -1274,6 +1317,152 @@ export class CourseEngine {
       });
       Matter.Composite.add(this.matterEngine.world, body);
       slot.placedBodies.push(body);
+    } else if (part === 'elevator') {
+      const riseH = (slot.def.row ?? 0) === 0 ? SANDBOX_CELL_H : 0.85;
+      const shaftH = riseH + 1.15;
+
+      // Twin rear guide rails behind the car so the car never visually clips!
+      [-w * 0.4, w * 0.4].forEach((lx) => {
+        const rail = createLegoBrick(0.24, shaftH, 0.28, LEGO_COLORS.darkGray, { studs: false });
+        rail.position.set(lx, shaftH / 2 - 0.18, -1.06);
+        slot.placedGroup.add(rail);
+      });
+      // Overhead yellow lift header + glowing upward arrow chevron!
+      const header = createLegoBrick(w + 0.14, 0.26, 0.4, LEGO_COLORS.yellow, { studs: true, studPitch: 0.44 });
+      header.position.set(0, shaftH - 0.14, -1.06);
+      const upArrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.28, 0.44, 3),
+        getPlasticMaterial(LEGO_COLORS.lime, { emissive: '#4ade80', emissiveIntensity: 0.9 })
+      );
+      upArrow.scale.set(1, 1, 0.35);
+      upArrow.position.set(0, riseH * 0.55 + 0.55, -1.02);
+      slot.placedGroup.add(header, upArrow);
+
+      // Chunky green studded lifting platform!
+      const liftDeck = createLegoBrick(w + 0.14, 0.42, 2.15, LEGO_COLORS.green, {
+        studs: true,
+        studPitch: 0.48
+      });
+      const liftStripe = createLegoBrick(w * 0.92, 0.1, 2.18, LEGO_COLORS.yellow, { studs: false });
+      liftStripe.position.y = -0.14;
+      liftDeck.add(liftStripe);
+      slot.placedGroup.add(liftDeck);
+
+      const phy = toPhy(cx, cy);
+      const body = Matter.Bodies.rectangle(phy.x, phy.y, (w + 0.14) * PHY_SCALE, 0.42 * PHY_SCALE, {
+        isStatic: true,
+        friction: 0.04,
+        chamfer: { radius: 6 }
+      });
+      Matter.Composite.add(this.matterEngine.world, body);
+      slot.placedBodies.push(body);
+      slot.elevatorDeckMesh = liftDeck;
+      slot.elevatorBody = body;
+      slot.elevatorState = 'idle';
+      slot.elevatorProgress = 0;
+      slot.elevatorRiseHeight = riseH;
+    } else if (part === 'seesaw') {
+      // Blue triangular fulcrum + yellow axle pin!
+      const fulcrumGeo = new THREE.ConeGeometry(0.46, 0.54, 3);
+      const fulcrum = new THREE.Mesh(fulcrumGeo, getPlasticMaterial(LEGO_COLORS.blue));
+      fulcrum.rotation.y = Math.PI / 6;
+      fulcrum.position.set(0, -0.22, 0);
+      const axle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 2.26, 14),
+        getPlasticMaterial(LEGO_COLORS.yellow)
+      );
+      axle.rotation.x = Math.PI / 2;
+      axle.position.set(0, 0.02, 0);
+      slot.placedGroup.add(fulcrum, axle);
+
+      // Pivoting red/yellow LEGO seesaw plank + golden catapult ball on the right end!
+      const pivot = new THREE.Group();
+      pivot.position.set(0, 0.06, 0);
+      pivot.rotation.z = 0.15;
+
+      const plank = createLegoBrick(w + 0.14, 0.34, 2.08, LEGO_COLORS.red, {
+        studs: true,
+        studPitch: 0.48
+      });
+      const trim = createLegoBrick(w * 0.92, 0.06, 0.36, LEGO_COLORS.yellow, { studs: false });
+      trim.position.y = 0.19;
+      plank.add(trim);
+
+      const cup = createLegoBrick(0.48, 0.14, 0.56, LEGO_COLORS.yellow, { studs: false });
+      cup.position.set(w * 0.4, 0.24, -0.58);
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 18, 16),
+        getPlasticMaterial(LEGO_COLORS.gold, { clearcoat: 1.0, metalness: 0.35, roughness: 0.14 })
+      );
+      ball.castShadow = true;
+      ball.position.set(w * 0.4, 0.52, -0.58);
+      pivot.add(plank, cup, ball);
+      slot.placedGroup.add(pivot);
+
+      const phy = toPhy(cx, cy + 0.02);
+      const body = Matter.Bodies.rectangle(phy.x, phy.y, (w + 0.14) * PHY_SCALE, 0.36 * PHY_SCALE, {
+        isStatic: true,
+        angle: -0.1,
+        friction: 0.03,
+        chamfer: { radius: 8 }
+      });
+      Matter.Composite.add(this.matterEngine.world, body);
+      slot.placedBodies.push(body);
+      slot.seesawPivot = pivot;
+      slot.seesawBallMesh = ball;
+      slot.seesawBody = body;
+      slot.seesawTriggered = false;
+      slot.seesawTipProgress = 0;
+    } else if (part === 'windmill') {
+      // Smooth studded road deck + twin rear white archway + huge 4-blade rainbow LEGO pinwheel!
+      const deck = createLegoBrick(w + 0.08, 0.48, 2.15, LEGO_COLORS.white, {
+        studs: true,
+        studPitch: 0.5
+      });
+      slot.placedGroup.add(deck);
+
+      const post = createLegoBrick(0.28, 2.15, 0.28, LEGO_COLORS.white, { studs: false });
+      post.position.set(0, 1.25, -1.04);
+      const hubBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.24, 0.55, 16),
+        getPlasticMaterial(LEGO_COLORS.darkGray)
+      );
+      hubBase.rotation.x = Math.PI / 2;
+      hubBase.position.set(0, 2.15, -0.82);
+      slot.placedGroup.add(post, hubBase);
+
+      const rotor = new THREE.Group();
+      rotor.position.set(0, 2.15, -0.58);
+      const bladeCols = [LEGO_COLORS.red, LEGO_COLORS.yellow, LEGO_COLORS.green, LEGO_COLORS.blue];
+      bladeCols.forEach((col, bi) => {
+        const arm = new THREE.Group();
+        arm.rotation.z = (bi * Math.PI) / 2;
+        const paddle = createLegoBrick(0.32, 1.02, 0.14, col, { studs: false });
+        paddle.position.set(0, 0.62, 0);
+        const studTip = createLegoBrick(0.22, 0.22, 0.18, LEGO_COLORS.white, { studs: false });
+        studTip.position.set(0, 0.92, 0.04);
+        arm.add(paddle, studTip);
+        rotor.add(arm);
+      });
+      const centerCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.26, 0.22, 16),
+        getPlasticMaterial(LEGO_COLORS.orange)
+      );
+      centerCap.rotation.x = Math.PI / 2;
+      rotor.add(centerCap);
+      slot.placedGroup.add(rotor);
+
+      const phy = toPhy(cx, cy);
+      const body = Matter.Bodies.rectangle(phy.x, phy.y, (w + 0.08) * PHY_SCALE, 0.48 * PHY_SCALE, {
+        isStatic: true,
+        friction: 0.04,
+        chamfer: { radius: 6 }
+      });
+      Matter.Composite.add(this.matterEngine.world, body);
+      slot.placedBodies.push(body);
+      slot.windmillRotor = rotor;
+      slot.windmillTriggered = false;
+      slot.windmillSpinVel = 0.65;
     } else if (part === 'booster') {
       const deck = createLegoBrick(w + 0.08, 0.48, 2.15, LEGO_COLORS.blue, { studs: false });
       slot.placedGroup.add(deck);
@@ -1504,12 +1693,33 @@ export class CourseEngine {
       slot.springBounceTimer = 0;
       slot.boosterCooldown = 0;
       if (slot.springPadMesh) slot.springPadMesh.position.y = 0.52;
+      if (slot.elevatorDeckMesh && slot.elevatorBody) {
+        slot.elevatorState = 'idle';
+        slot.elevatorProgress = 0;
+        slot.elevatorDeckMesh.position.y = 0;
+        Matter.Body.setPosition(slot.elevatorBody, toPhy(slot.def.x, slot.def.y));
+      }
+      if (slot.seesawPivot && slot.seesawBody) {
+        slot.seesawTriggered = false;
+        slot.seesawTipProgress = 0;
+        slot.seesawPivot.rotation.z = 0.15;
+        if (slot.seesawBallMesh) slot.seesawBallMesh.visible = true;
+        Matter.Body.setAngle(slot.seesawBody, -0.1);
+      }
+      if (slot.windmillRotor) {
+        slot.windmillTriggered = false;
+        slot.windmillSpinVel = 0.65;
+      }
       slot.slotDominoes?.forEach((sd) => {
         sd.fallen = false;
         sd.fallAngle = 0;
         sd.mesh.rotation.z = 0;
       });
     });
+
+    this.activeElevatorSlot = null;
+    this.seesawProjectiles.forEach((sp) => this.stageRoot.remove(sp.mesh));
+    this.seesawProjectiles = [];
 
     this.xylophoneKeys.forEach((k) => {
       k.played = false;
@@ -1935,6 +2145,14 @@ export class CourseEngine {
         waypoints.push({ x: cx - w * 0.42, y: gY });
         waypoints.push({ x: cx + w * 0.42, y: uY });
         curFloor = 1;
+      } else if (part === 'elevator') {
+        const riseH = (activeSlot.def.row ?? 0) === 0 ? SANDBOX_CELL_H : 0.85;
+        const yStart = (activeSlot.def.row ?? 0) === 0 ? gY : uY;
+        waypoints.push({ x: cx - w * 0.35, y: yStart });
+        waypoints.push({ x: cx, y: yStart });
+        waypoints.push({ x: cx, y: yStart + riseH });
+        waypoints.push({ x: cx + w * 0.4, y: yStart + riseH });
+        if ((activeSlot.def.row ?? 0) === 0) curFloor = 1;
       } else if (part === 'slope_down') {
         waypoints.push({ x: cx - w * 0.42, y: uY });
         waypoints.push({ x: cx + w * 0.42, y: gY });
@@ -2053,7 +2271,7 @@ export class CourseEngine {
     if (this.isPanningCamera) {
       const dx = e.clientX - this.panLastClientX;
       this.panLastClientX = e.clientX;
-      this.editPanX = THREE.MathUtils.clamp(this.editPanX - dx * 0.032, -7.8, 9.2);
+      this.editPanX = THREE.MathUtils.clamp(this.editPanX - dx * 0.032, -7.8, 10.6);
       this.emitHudTelemetry();
       return;
     }
@@ -2097,10 +2315,40 @@ export class CourseEngine {
     const pos = fromPhy(this.carBody.position.x, this.carBody.position.y);
     const vel = this.carBody.velocity;
 
-    // Dramatic NHK PythagoraSwitch pause: while watching the domino -> marble -> drawbridge chain,
-    // the car politely brakes at the switch and watches with the child, then zooms off once the chain finishes!
+    // Dramatic NHK PythagoraSwitch pause: while watching the domino -> marble -> drawbridge chain
+    // OR while riding a smooth vertical LEGO Elevator up to the 2nd floor!
     const isWatchingContraption = this.waitForContraptionTimer > 0;
-    if (isWatchingContraption) {
+    const isRidingElevator = Boolean(this.activeElevatorSlot && this.activeElevatorSlot.elevatorState === 'rising');
+
+    if (isRidingElevator && this.activeElevatorSlot) {
+      const es = this.activeElevatorSlot;
+      const riseH = es.elevatorRiseHeight ?? SANDBOX_CELL_H;
+      es.elevatorProgress = Math.min(1, (es.elevatorProgress ?? 0) + rawDt / 1.05);
+      const p = es.elevatorProgress;
+      const smooth = p * p * (3 - 2 * p);
+      const liftY = smooth * riseH;
+
+      if (es.elevatorDeckMesh) es.elevatorDeckMesh.position.y = liftY;
+      if (es.elevatorBody) {
+        Matter.Body.setPosition(es.elevatorBody, toPhy(es.def.x, es.def.y + liftY));
+      }
+
+      const carHalfH = this.carConfig.wheel === 'big' ? 0.625 : 0.59;
+      const nextX = THREE.MathUtils.lerp(pos.x, es.def.x, Math.min(1, rawDt * 6.5));
+      const nextY = es.def.y + liftY + 0.21 + carHalfH;
+      Matter.Body.setPosition(this.carBody, toPhy(nextX, nextY));
+      Matter.Body.setVelocity(this.carBody, { x: 0, y: 0 });
+      Matter.Body.setAngle(this.carBody, this.carBody.angle * 0.8);
+      Matter.Body.setAngularVelocity(this.carBody, 0);
+
+      if (p >= 1) {
+        es.elevatorState = 'top';
+        this.activeElevatorSlot = null;
+        soundEngine.playElevatorArrive();
+        this.spawnStarBurst(es.def.x, es.def.y + liftY + 1.0, [LEGO_COLORS.yellow, LEGO_COLORS.lime, LEGO_COLORS.white], 10);
+        Matter.Body.setVelocity(this.carBody, { x: 3.45, y: -0.12 });
+      }
+    } else if (isWatchingContraption) {
       this.waitForContraptionTimer = Math.max(0, this.waitForContraptionTimer - rawDt);
       Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.8, y: vel.y });
       if (this.waitForContraptionTimer <= 0) {
@@ -2154,12 +2402,14 @@ export class CourseEngine {
       Matter.Body.setVelocity(this.carBody, { x: vel.x * 0.86, y: vel.y });
     }
 
-    const stepMs = Math.min(dt, 0.033) * 1000;
-    if (stepMs > 16.66) {
-      Matter.Engine.update(this.matterEngine, stepMs / 2);
-      Matter.Engine.update(this.matterEngine, stepMs / 2);
-    } else if (stepMs > 0.5) {
-      Matter.Engine.update(this.matterEngine, stepMs);
+    if (!isRidingElevator) {
+      const stepMs = Math.min(dt, 0.033) * 1000;
+      if (stepMs > 16.66) {
+        Matter.Engine.update(this.matterEngine, stepMs / 2);
+        Matter.Engine.update(this.matterEngine, stepMs / 2);
+      } else if (stepMs > 0.5) {
+        Matter.Engine.update(this.matterEngine, stepMs);
+      }
     }
 
     const newPos = fromPhy(this.carBody.position.x, this.carBody.position.y);
@@ -2261,7 +2511,125 @@ export class CourseEngine {
           }
         });
       }
+
+      // NEW PART 1: Vertical LEGO Elevator Lift!
+      if (slot.placedPart === 'elevator' && slot.elevatorState === 'idle') {
+        if (
+          Math.abs(newPos.x - slot.def.x) < slot.def.width * 0.32 &&
+          Math.abs(newPos.y - (slot.def.y + 0.85)) < 1.2
+        ) {
+          slot.elevatorState = 'rising';
+          slot.elevatorProgress = 0;
+          this.activeElevatorSlot = slot;
+          soundEngine.playElevatorLift();
+        }
+      }
+
+      // NEW PART 2: PythagoraSwitch Seesaw Catapult!
+      if (slot.placedPart === 'seesaw') {
+        if (
+          !slot.seesawTriggered &&
+          newPos.x >= slot.def.x - 0.15 &&
+          Math.abs(newPos.x - slot.def.x) < slot.def.width * 0.5 &&
+          Math.abs(newPos.y - (slot.def.y + 0.85)) < 1.35
+        ) {
+          slot.seesawTriggered = true;
+          slot.seesawTipProgress = 0;
+          soundEngine.playSeesawTip();
+          if (slot.seesawBallMesh) {
+            slot.seesawBallMesh.visible = false;
+          }
+          // Launch shiny golden LEGO ball in a dramatic catapult arc toward the next contraption!
+          const ball = new THREE.Mesh(
+            new THREE.SphereGeometry(0.3, 18, 16),
+            getPlasticMaterial(LEGO_COLORS.gold, { clearcoat: 1.0, metalness: 0.35, roughness: 0.14 })
+          );
+          ball.castShadow = true;
+          ball.position.set(slot.def.x + slot.def.width * 0.4, slot.def.y + 0.72, -0.4);
+          this.stageRoot.add(ball);
+          this.seesawProjectiles.push({
+            mesh: ball,
+            vel: new THREE.Vector3(5.6, 5.4, 0.25),
+            age: 0,
+            hitChecked: false
+          });
+          this.spawnStarBurst(slot.def.x + slot.def.width * 0.4, slot.def.y + 0.75, [LEGO_COLORS.yellow, LEGO_COLORS.orange], 7);
+        }
+        if (slot.seesawTriggered && slot.seesawPivot && slot.seesawBody) {
+          slot.seesawTipProgress = Math.min(1, (slot.seesawTipProgress ?? 0) + rawDt * 4.2);
+          const tp = slot.seesawTipProgress;
+          const visualAngle = THREE.MathUtils.lerp(0.15, -0.14, Math.min(1, tp * 1.4));
+          const settledAngle = tp > 0.7 ? THREE.MathUtils.lerp(-0.14, -0.02, (tp - 0.7) / 0.3) : visualAngle;
+          slot.seesawPivot.rotation.z = settledAngle;
+          Matter.Body.setAngle(slot.seesawBody, -settledAngle * 0.65);
+        }
+      }
+
+      // NEW PART 3: Rainbow Pinwheel Windmill Gate!
+      if (slot.placedPart === 'windmill') {
+        if (
+          !slot.windmillTriggered &&
+          Math.abs(newPos.x - slot.def.x) < slot.def.width * 0.44 &&
+          Math.abs(newPos.y - (slot.def.y + 0.85)) < 1.5
+        ) {
+          slot.windmillTriggered = true;
+          slot.windmillSpinVel = 17.5;
+          soundEngine.playWindmillSpin();
+          this.spawnStarBurst(
+            slot.def.x,
+            slot.def.y + 2.15,
+            [LEGO_COLORS.red, LEGO_COLORS.yellow, LEGO_COLORS.green, LEGO_COLORS.blue],
+            12
+          );
+          // Gentle joyful tailwind push!
+          Matter.Body.setVelocity(this.carBody!, { x: Math.max(vel.x, 4.15), y: vel.y });
+
+          // Chain-react any dominoes placed in the slot immediately to the right!
+          const rightSlot = this.slots.find(
+            (s) => s.placedPart === 'domino' && Math.abs(s.def.x - (slot.def.x + slot.def.width)) < 0.7 && Math.abs(s.def.y - slot.def.y) < 0.4
+          );
+          rightSlot?.slotDominoes?.forEach((sd, i) => {
+            if (!sd.fallen) {
+              sd.fallen = true;
+              soundEngine.playDomino(i);
+            }
+          });
+        }
+      }
     });
+
+    // Update flying Seesaw catapult golden balls — they can smash towers & tip dominoes ahead of the car!
+    for (let i = this.seesawProjectiles.length - 1; i >= 0; i--) {
+      const sp = this.seesawProjectiles[i];
+      sp.age += rawDt;
+      sp.vel.y -= 11.5 * rawDt;
+      sp.mesh.position.addScaledVector(sp.vel, rawDt);
+      sp.mesh.rotation.z -= rawDt * 8;
+
+      // Knock down any LEGO tower bricks or dominoes the flying golden ball hits!
+      this.scatterTowersNear(sp.mesh.position.x, sp.mesh.position.y, 1.15, 1.35);
+      this.slots.forEach((sl) => {
+        if (sl.placedPart === 'domino' && sl.slotDominoes) {
+          sl.slotDominoes.forEach((sd, idx) => {
+            const wx = sl.def.x + sd.mesh.position.x;
+            if (!sd.fallen && Math.abs(sp.mesh.position.x - wx) < 0.9 && Math.abs(sp.mesh.position.y - (sl.def.y + 0.75)) < 1.3) {
+              sd.fallen = true;
+              soundEngine.playDomino(idx);
+            }
+          });
+        }
+      });
+
+      if (sp.mesh.position.y < FLOOR_Y + 0.3) {
+        sp.mesh.position.y = FLOOR_Y + 0.3;
+        sp.vel.y = Math.abs(sp.vel.y) * 0.52;
+        sp.vel.x *= 0.82;
+      }
+      if (sp.age > 4.5) {
+        this.stageRoot.remove(sp.mesh);
+        this.seesawProjectiles.splice(i, 1);
+      }
+    }
 
     // 3. Upper Domino Chains & Rolling Silver Steel Marbles (Clear, rhythmic 4-year-old tempo!)
     this.dominoRows.forEach((row) => {
@@ -2382,7 +2750,7 @@ export class CourseEngine {
     }
 
     // 8. Cheerful Balloon Rescue if the car falls into a gap, flips over, or stalls!
-    if (!this.goalReached && !isWatchingContraption) {
+    if (!this.goalReached && !isWatchingContraption && !isRidingElevator) {
       const fallenToFloor = newPos.y < FLOOR_Y + 1.05;
       const pastGoalRight = newPos.x > this.stage.goal.x + 4.0;
       const flippedOrStuck =
@@ -2566,6 +2934,14 @@ export class CourseEngine {
           const pulse = Math.sin(this.elapsed * 8 - idx * 1.4);
           arr.scale.setScalar(0.92 + Math.max(0, pulse) * 0.25);
         });
+      }
+
+      if (slot.windmillRotor) {
+        const spin = slot.windmillSpinVel ?? 0.65;
+        slot.windmillRotor.rotation.z -= dt * spin;
+        if (spin > 0.65) {
+          slot.windmillSpinVel = Math.max(0.65, spin - dt * 4.5);
+        }
       }
 
       if (slot.snapAnimProgress < 1) {

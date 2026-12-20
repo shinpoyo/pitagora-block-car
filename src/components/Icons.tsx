@@ -163,6 +163,43 @@ export const IconSlotPart: React.FC<{ part: BuilderToolType }> = ({ part }) => {
       </svg>
     );
   }
+  if (part === 'elevator') {
+    return (
+      <svg width="74%" height="74%" viewBox="0 0 68 54">
+        <rect x="10" y="6" width="6" height="42" rx="2.5" fill="#64748b" />
+        <rect x="52" y="6" width="6" height="42" rx="2.5" fill="#64748b" />
+        <rect x="8" y="34" width="52" height="12" rx="4" fill="#22c55e" stroke="#15803d" strokeWidth="2.2" />
+        <path d="M34 9 L44 21 H38 V30 H30 V21 H24 Z" fill="#ffd018" stroke="#b45309" strokeWidth="2" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (part === 'seesaw') {
+    return (
+      <svg width="78%" height="72%" viewBox="0 0 76 52">
+        <polygon points="28,46 38,28 48,46" fill="#1d7ef0" stroke="#1e40af" strokeWidth="2.2" strokeLinejoin="round" />
+        <g transform="rotate(-14 38 28)">
+          <rect x="6" y="22" width="64" height="10" rx="4" fill="#ef4444" stroke="#991b1b" strokeWidth="2.2" />
+          <rect x="14" y="24" width="48" height="3" rx="1.5" fill="#fff078" opacity="0.65" />
+        </g>
+        <circle cx="62" cy="14" r="7.5" fill="#ffd018" stroke="#b45309" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (part === 'windmill') {
+    return (
+      <svg width="74%" height="74%" viewBox="0 0 68 54">
+        <rect x="10" y="38" width="48" height="10" rx="3.5" fill="#e2e8f0" stroke="#64748b" strokeWidth="2" />
+        <rect x="31" y="20" width="6" height="20" rx="2" fill="#94a3b8" />
+        <g transform="translate(34,20)">
+          <rect x="-4" y="-17" width="8" height="15" rx="3.5" fill="#ef4444" stroke="#991b1b" strokeWidth="1.6" />
+          <rect x="-4" y="2" width="8" height="15" rx="3.5" fill="#22c55e" stroke="#15803d" strokeWidth="1.6" />
+          <rect x="-17" y="-4" width="15" height="8" rx="3.5" fill="#1d7ef0" stroke="#1e40af" strokeWidth="1.6" />
+          <rect x="2" y="-4" width="15" height="8" rx="3.5" fill="#ffd018" stroke="#b45309" strokeWidth="1.6" />
+          <circle cx="0" cy="0" r="4.5" fill="#ffffff" stroke="#475569" strokeWidth="1.8" />
+        </g>
+      </svg>
+    );
+  }
   if (part === 'booster') {
     return (
       <svg width="76%" height="66%" viewBox="0 0 76 44">

@@ -62,6 +62,24 @@ export const SANDBOX_PRESETS: Record<string, SlotPartType>[] = [
     'sb-0-3': 'domino',
     'sb-0-4': 'xylophone',
     'sb-0-5': 'tower'
+  },
+  // Preset 5: 2nd-Floor Elevator Station!
+  {
+    'sb-0-0': 'elevator',
+    'sb-1-1': 'windmill',
+    'sb-1-2': 'tower',
+    'sb-0-3': 'slope_down',
+    'sb-0-4': 'seesaw',
+    'sb-0-5': 'xylophone'
+  },
+  // Preset 6: Seesaw & Windmill Grand Chain!
+  {
+    'sb-0-0': 'seesaw',
+    'sb-0-1': 'tower',
+    'sb-0-2': 'windmill',
+    'sb-0-3': 'domino',
+    'sb-0-4': 'booster',
+    'sb-0-5': 'xylophone'
   }
 ];
 
@@ -264,5 +282,181 @@ export const STAGES: StageDefinition[] = [
     goal: { x: 10.5, y: 0.2 },
     cameraCenter: { x: 1.1, y: 0.8 },
     cameraDistance: 25.0
+  },
+
+  // ==================== STAGE 4: SEESAW CATAPULT PLAZA (NEW!) ====================
+  {
+    id: 4,
+    stars: 3,
+    themeColor: LEGO_COLORS.red,
+    carStart: { x: -8.3, y: 2.55 },
+    platforms: [
+      { x: -8.0, y: 1.55, w: 3.6, h: 0.5, color: LEGO_COLORS.yellow, pillar: true, pillarColor: LEGO_COLORS.purple },
+      { x: -4.71, y: 0.70, w: 3.78, h: 0.45, angle: -0.512, color: LEGO_COLORS.orange },
+      { x: -1.9, y: -0.25, w: 2.2, h: 0.5, color: LEGO_COLORS.tan, pillar: true, pillarColor: LEGO_COLORS.blue },
+      { x: 7.65, y: -0.25, w: 2.5, h: 0.5, color: LEGO_COLORS.white },
+      { x: 10.1, y: -0.25, w: 2.4, h: 0.5, color: LEGO_COLORS.yellow, pillar: true, pillarColor: LEGO_COLORS.yellow }
+    ],
+    slots: [
+      { id: 's4-slot1', x: 0.4, y: -0.25, width: 2.4, row: 0, col: 0, recommended: 'seesaw' },
+      { id: 's4-slot2', x: 2.8, y: -0.25, width: 2.4, row: 0, col: 1, defaultPart: 'tower' },
+      { id: 's4-slot3', x: 5.2, y: -0.25, width: 2.4, row: 0, col: 2, defaultPart: 'domino' }
+    ],
+    switches: [
+      {
+        id: 's4-sw1',
+        x: -1.9,
+        y: 0.0,
+        color: LEGO_COLORS.red,
+        cablePoints: [
+          [-1.9, -0.05],
+          [-1.9, -1.3],
+          [1.0, -1.3],
+          [1.0, 2.95]
+        ]
+      }
+    ],
+    dominoRows: [
+      {
+        id: 's4-dom1',
+        startX: 1.4,
+        y: 2.95,
+        count: 6,
+        spacing: 0.5,
+        shelfW: 4.1,
+        triggerBySwitchId: 's4-sw1',
+        hasEndBall: true,
+        ballChuteEndX: 5.8,
+        ballChuteEndY: 1.5
+      }
+    ],
+    drawbridges: [],
+    towers: [],
+    xylophone: { x: 6.6, y: 0.0, keys: 6 },
+    goal: { x: 9.9, y: 0.0 },
+    cameraCenter: { x: 1.1, y: 0.6 },
+    cameraDistance: 24.8
+  },
+
+  // ==================== STAGE 5: 2ND-FLOOR ELEVATOR STATION (NEW!) ====================
+  {
+    id: 5,
+    stars: 3,
+    themeColor: LEGO_COLORS.lime,
+    carStart: { x: -8.3, y: 2.55 },
+    platforms: [
+      { x: -8.0, y: 1.55, w: 3.6, h: 0.5, color: LEGO_COLORS.yellow, pillar: true, pillarColor: LEGO_COLORS.green },
+      { x: -4.71, y: 0.70, w: 3.78, h: 0.45, angle: -0.512, color: LEGO_COLORS.red },
+      { x: -1.95, y: -0.25, w: 2.1, h: 0.5, color: LEGO_COLORS.tan, pillar: true, pillarColor: LEGO_COLORS.blue },
+      // Elevated 2nd-Floor LEGO Train Station Platforms!
+      { x: 2.35, y: 0.90, w: 2.1, h: 0.5, color: LEGO_COLORS.blue, pillar: true, pillarColor: LEGO_COLORS.yellow },
+      { x: 8.85, y: 0.90, w: 2.1, h: 0.5, color: LEGO_COLORS.white },
+      { x: 11.0, y: 0.90, w: 2.2, h: 0.5, color: LEGO_COLORS.yellow, pillar: true, pillarColor: LEGO_COLORS.orange }
+    ],
+    slots: [
+      { id: 's5-slot1', x: 0.2, y: -0.25, width: 2.2, row: 0, col: 0, recommended: 'elevator' },
+      { id: 's5-slot2', x: 4.5, y: 0.90, width: 2.2, row: 1, col: 1, defaultPart: 'windmill' },
+      { id: 's5-slot3', x: 6.7, y: 0.90, width: 2.2, row: 1, col: 2, defaultPart: 'tower' }
+    ],
+    switches: [
+      {
+        id: 's5-sw1',
+        x: 2.35,
+        y: 1.15,
+        color: LEGO_COLORS.red,
+        cablePoints: [
+          [2.35, 1.1],
+          [2.35, -0.4],
+          [3.75, -0.4],
+          [3.75, 3.85]
+        ]
+      }
+    ],
+    dominoRows: [
+      {
+        id: 's5-dom1',
+        startX: 4.2,
+        y: 3.9,
+        count: 6,
+        spacing: 0.5,
+        shelfW: 4.1,
+        triggerBySwitchId: 's5-sw1',
+        hasEndBall: true,
+        ballChuteEndX: 8.2,
+        ballChuteEndY: 2.5
+      }
+    ],
+    drawbridges: [],
+    towers: [],
+    xylophone: { x: 7.95, y: 1.15, keys: 5 },
+    goal: { x: 10.75, y: 1.15 },
+    cameraCenter: { x: 1.4, y: 1.1 },
+    cameraDistance: 25.8
+  },
+
+  // ==================== STAGE 6: GRAND DOMINO MUSIC HALL (NEW FINALE!) ====================
+  {
+    id: 6,
+    stars: 3,
+    themeColor: LEGO_COLORS.purple,
+    carStart: { x: -8.6, y: 2.85 },
+    platforms: [
+      { x: -8.4, y: 1.85, w: 3.2, h: 0.5, color: LEGO_COLORS.yellow, pillar: true, pillarColor: LEGO_COLORS.purple },
+      { x: -5.47, y: 0.96, w: 3.58, h: 0.45, angle: -0.58, color: LEGO_COLORS.orange },
+      { x: -2.85, y: -0.05, w: 2.1, h: 0.5, color: LEGO_COLORS.tan, pillar: true, pillarColor: LEGO_COLORS.blue },
+      { x: 1.15, y: -0.05, w: 1.3, h: 0.5, color: LEGO_COLORS.tan, pillar: true, pillarColor: LEGO_COLORS.green },
+      { x: 9.85, y: -0.05, w: 2.5, h: 0.5, color: LEGO_COLORS.white },
+      { x: 12.2, y: -0.05, w: 2.2, h: 0.5, color: LEGO_COLORS.yellow, pillar: true, pillarColor: LEGO_COLORS.yellow }
+    ],
+    slots: [
+      { id: 's6-slot1', x: -0.65, y: -0.05, width: 2.3, row: 0, col: 0, recommended: 'windmill' },
+      { id: 's6-slot2', x: 5.15, y: -0.05, width: 2.3, row: 0, col: 2, recommended: 'seesaw' },
+      { id: 's6-slot3', x: 7.45, y: -0.05, width: 2.3, row: 0, col: 3, defaultPart: 'domino' }
+    ],
+    switches: [
+      {
+        id: 's6-sw1',
+        x: -2.85,
+        y: 0.2,
+        color: LEGO_COLORS.red,
+        cablePoints: [
+          [-2.85, 0.15],
+          [-2.85, -1.25],
+          [-1.3, -1.25],
+          [-1.3, 3.25]
+        ]
+      }
+    ],
+    dominoRows: [
+      {
+        id: 's6-dom1',
+        startX: -0.8,
+        y: 3.3,
+        count: 6,
+        spacing: 0.5,
+        shelfW: 4.1,
+        triggerBySwitchId: 's6-sw1',
+        hasEndBall: true,
+        ballChuteEndX: 3.2,
+        ballChuteEndY: 1.6,
+        opensDrawbridgeId: 's6-bridge1'
+      }
+    ],
+    drawbridges: [
+      {
+        id: 's6-bridge1',
+        hingeX: 1.8,
+        hingeY: 0.02,
+        length: 2.2,
+        color: LEGO_COLORS.red,
+        startAngle: 0.92,
+        openAngle: 0
+      }
+    ],
+    towers: [],
+    xylophone: { x: 8.8, y: 0.2, keys: 6 },
+    goal: { x: 11.9, y: 0.2 },
+    cameraCenter: { x: 1.6, y: 0.85 },
+    cameraDistance: 26.8
   }
 ];
