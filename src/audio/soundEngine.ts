@@ -889,6 +889,77 @@ class ToySoundEngine {
     });
   }
 
+  /** Toy gacha capsule rattle "Kara-kara-pon!" */
+  public playGachaShake() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.08, 0.17].forEach((dt, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const f = 520 + i * 140;
+      osc.frequency.setValueAtTime(f, now + dt);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + dt + 0.05);
+      g.gain.setValueAtTime(0.001, now + dt);
+      g.gain.linearRampToValueAtTime(0.2, now + dt + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.065);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + dt);
+      osc.stop(now + dt + 0.07);
+    });
+  }
+
+  /** Shiny toy gacha capsule crack-open fanfare "Pakaaan! Kirakira-jaaang♪" */
+  public playGachaOpen() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.bgmDuckUntil = now + 1.5;
+
+    // Capsule pop
+    const pop = ctx.createOscillator();
+    const pg = ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(220, now);
+    pop.frequency.exponentialRampToValueAtTime(940, now + 0.08);
+    pg.gain.setValueAtTime(0.28, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    pop.connect(pg);
+    pg.connect(ctx.destination);
+    pop.start(now);
+    pop.stop(now + 0.13);
+
+    // Sparkling rising fanfare!
+    const notes: [number, number, number][] = [
+      [0.06, 523.25, 0.1],
+      [0.14, 659.25, 0.1],
+      [0.22, 783.99, 0.1],
+      [0.3, 1046.5, 0.14],
+      [0.44, 1318.5, 0.42]
+    ];
+    notes.forEach(([t, freq, dur]) => {
+      const osc = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      over.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + t);
+      over.frequency.setValueAtTime(freq * 2, now + t);
+      g.gain.setValueAtTime(0.001, now + t);
+      g.gain.linearRampToValueAtTime(0.22, now + t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + t + dur + 0.18);
+      osc.connect(g);
+      over.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + t);
+      over.start(now + t);
+      osc.stop(now + t + dur + 0.2);
+      over.stop(now + t + dur + 0.2);
+    });
+  }
+
   /** Playful original Pythagora-style celebration jingle + kusudama pop! */
   public playGoalJingle() {
     const ctx = this.ensureContext();

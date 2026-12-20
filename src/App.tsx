@@ -3,9 +3,12 @@ import {
   BuilderToolType,
   CarBodyType,
   CarConfig,
+  CarPaintType,
   CourseHudTelemetry,
   CourseRunState,
   DriverType,
+  GachaReward,
+  GachaRewardId,
   GadgetType,
   ScreenMode,
   SlotPartType,
@@ -16,15 +19,34 @@ import { CourseEngine } from './engine/courseEngine';
 import { GarageSceneEngine } from './engine/garageScene';
 import { soundEngine } from './audio/soundEngine';
 import {
+  getNextLockedReward,
+  isDriverUnlocked,
+  isPaintUnlocked,
+  loadActiveSandboxBank,
+  loadCarConfig,
+  loadClearedStages,
+  loadSandboxBanks,
+  loadUnlockedRewards,
+  SandboxBanks,
+  saveActiveSandboxBank,
+  saveCarConfig,
+  saveClearedStages,
+  saveSandboxBanks,
+  saveUnlockedRewards
+} from './utils/storage';
+import {
   IconBack,
   IconCarBody,
   IconCheck,
   IconDice,
   IconDriver,
+  IconGachaCapsule,
   IconGadget,
   IconGarage,
   IconHome,
+  IconLock,
   IconMap,
+  IconPaint,
   IconPlay,
   IconRewind,
   IconSandbox,
@@ -35,17 +57,11 @@ import {
   IconWheel
 } from './components/Icons';
 
-const DEFAULT_CAR: CarConfig = {
-  body: 'fire',
-  wheel: 'big',
-  gadget: 'rocket',
-  driver: 'dino'
-};
-
 const CAR_BODIES: CarBodyType[] = ['fire', 'police', 'racer', 'shinkansen', 'dump'];
 const WHEELS: WheelType[] = ['normal', 'big', 'crawler', 'mix'];
 const GADGETS: GadgetType[] = ['rocket', 'blade', 'ladder', 'propeller'];
-const DRIVERS: DriverType[] = ['dino', 'bear', 'robot', 'hero'];
+const DRIVERS: DriverType[] = ['dino', 'bear', 'robot', 'hero', 'panda', 'bunny', 'giraffe'];
+const PAINTS: CarPaintType[] = ['default', 'gold', 'rainbow', 'pink'];
 
 const BUILDER_TOOLS: BuilderToolType[] = [
   'bridge',
@@ -64,31 +80,7 @@ const BUILDER_TOOLS: BuilderToolType[] = [
 
 const STAGE_CARD_COLORS = ['p-green', 'p-blue', 'p-orange', 'p-red', 'p-yellow', 'p-purple'];
 
-const SANDBOX_STORAGE_KEY = 'pitagora-block-car-sandbox-v1';
-
-// Starter layout on first-ever Sandbox visit (leaves plenty of open slots to add & remix!)
-const INITIAL_SANDBOX_SLOTS: Record<string, SlotPartType | null> = {
-  'sb-0-0': 'bridge',
-  'sb-0-1': 'ramp',
-  'sb-1-2': 'tower',
-  'sb-0-3': 'slope_down',
-  'sb-0-5': 'xylophone'
-};
-
-function loadSavedSandbox(): Record<string, SlotPartType | null> {
-  try {
-    const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Record<string, SlotPartType | null>;
-      if (parsed && typeof parsed === 'object') return parsed;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return { ...INITIAL_SANDBOX_SLOTS };
-}
-
-type GarageTab = 'body' | 'wheel' | 'gadget' | 'driver';
+type GarageTab = 'body' | 'wheel' | 'gadget' | 'driver' | 'paint';
 
 const LOGO_TILES: [string, string][] = [
   ['ピ', 'lt-r'],
@@ -107,11 +99,16 @@ export const App: React.FC = () => {
   const [screen, setScreen] = useState<ScreenMode>('title');
   const [stageIdx, setStageIdx] = useState(0);
   const [isSandboxMode, setIsSandboxMode] = useState(false);
-  const [clearedStages, setClearedStages] = useState<Record<number, boolean>>({});
-  const [carConfig, setCarConfig] = useState<CarConfig>(DEFAULT_CAR);
+  const [clearedStages, setClearedStages] = useState<Record<number, boolean>>(loadClearedStages);
+  const [carConfig, setCarConfig] = useState<CarConfig>(loadCarConfig);
+  const [unlockedRewards, setUnlockedRewards] = useState<GachaRewardId[]>(loadUnlockedRewards);
+  const [pendingGacha, setPendingGacha] = useState<GachaReward | null>(null);
+  const [gachaPhase, setGachaPhase] = useState<'closed' | 'shaking' | 'opened'>('closed');
+
   const [selectedTool, setSelectedTool] = useState<BuilderToolType>('bridge');
   const [placedSlots, setPlacedSlots] = useState<Record<string, SlotPartType | null>>({});
-  const [sandboxSlots, setSandboxSlots] = useState<Record<string, SlotPartType | null>>(loadSavedSandbox);
+  const [sandboxBanks, setSandboxBanks] = useState<SandboxBanks>(loadSandboxBanks);
+  const [activeSandboxBank, setActiveSandboxBank] = useState<0 | 1 | 2>(loadActiveSandboxBank);
   const [presetIdx, setPresetIdx] = useState(0);
   const [runState, setRunState] = useState<CourseRunState>('editing');
   const [showGoalUi, setShowGoalUi] = useState(false);
@@ -126,18 +123,40 @@ export const App: React.FC = () => {
   const minimapDraggingRef = useRef(false);
   const garageHostRef = useRef<HTMLDivElement | null>(null);
   const garageEngineRef = useRef<GarageSceneEngine | null>(null);
+  const activeSandboxBankRef = useRef<0 | 1 | 2>(activeSandboxBank);
+  const unlockedRewardsRef = useRef<GachaRewardId[]>(unlockedRewards);
+
+  activeSandboxBankRef.current = activeSandboxBank;
+  unlockedRewardsRef.current = unlockedRewards;
 
   const activeStage = isSandboxMode ? SANDBOX_STAGE : STAGES[stageIdx];
+
+  // Auto-save custom car whenever changed!
+  useEffect(() => {
+    saveCarConfig(carConfig);
+  }, [carConfig]);
+
+  // Auto-save cleared stars whenever updated!
+  useEffect(() => {
+    saveClearedStages(clearedStages);
+  }, [clearedStages]);
+
+  // Auto-save unlocked Gacha rewards!
+  useEffect(() => {
+    saveUnlockedRewards(unlockedRewards);
+  }, [unlockedRewards]);
 
   // Mount / Unmount 3D Course Engine
   useEffect(() => {
     if (screen !== 'course' || !courseHostRef.current) return;
 
     const stageToLoad = isSandboxMode ? SANDBOX_STAGE : STAGES[stageIdx];
-    const initialSlots = isSandboxMode ? sandboxSlots : undefined;
+    const initialSlots = isSandboxMode ? sandboxBanks[activeSandboxBankRef.current] : undefined;
     const defaultTool: BuilderToolType =
       (!isSandboxMode && stageToLoad.slots.find((s) => s.recommended)?.recommended) || selectedTool;
     setSelectedTool(defaultTool);
+    setPendingGacha(null);
+    setGachaPhase('closed');
 
     const engine = new CourseEngine(
       courseHostRef.current,
@@ -146,21 +165,31 @@ export const App: React.FC = () => {
       {
         onRunStateChange: (next) => {
           setRunState(next);
-          if (next !== 'goal') setShowGoalUi(false);
+          if (next !== 'goal') {
+            setShowGoalUi(false);
+            setPendingGacha(null);
+            setGachaPhase('closed');
+          }
         },
         onSlotsChange: (slots) => {
           setPlacedSlots(slots);
           if (isSandboxMode) {
-            setSandboxSlots(slots);
-            try {
-              localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(slots));
-            } catch {
-              // ignore storage quota
-            }
+            const bankIdx = activeSandboxBankRef.current;
+            setSandboxBanks((prev) => {
+              const next: SandboxBanks = [{ ...prev[0] }, { ...prev[1] }, { ...prev[2] }];
+              next[bankIdx] = { ...slots };
+              saveSandboxBanks(next);
+              return next;
+            });
           }
         },
         onGoalReached: (id) => {
           setClearedStages((prev) => ({ ...prev, [id]: true }));
+          const nextReward = getNextLockedReward(unlockedRewardsRef.current);
+          if (nextReward) {
+            setPendingGacha(nextReward);
+            setGachaPhase('closed');
+          }
         },
         onGoalUiReady: () => {
           setShowGoalUi(true);
@@ -275,14 +304,57 @@ export const App: React.FC = () => {
   const randomizeCar = () => {
     soundEngine.unlock();
     soundEngine.playLaunch();
+    const availDrivers = DRIVERS.filter((d) => isDriverUnlocked(d, unlockedRewards));
+    const availPaints = PAINTS.filter((p) => isPaintUnlocked(p, unlockedRewards));
     const next: CarConfig = {
       body: CAR_BODIES[Math.floor(Math.random() * CAR_BODIES.length)],
       wheel: WHEELS[Math.floor(Math.random() * WHEELS.length)],
       gadget: GADGETS[Math.floor(Math.random() * GADGETS.length)],
-      driver: DRIVERS[Math.floor(Math.random() * DRIVERS.length)]
+      driver: availDrivers[Math.floor(Math.random() * availDrivers.length)],
+      paint: availPaints[Math.floor(Math.random() * availPaints.length)]
     };
     setCarConfig(next);
     garageEngineRef.current?.setCarConfig(next, true);
+  };
+
+  const handleSwitchSandboxBank = (bankIdx: 0 | 1 | 2, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    soundEngine.unlock();
+    if (bankIdx === activeSandboxBank) {
+      soundEngine.playSnap(bankIdx);
+      return;
+    }
+    activeSandboxBankRef.current = bankIdx;
+    setActiveSandboxBank(bankIdx);
+    saveActiveSandboxBank(bankIdx);
+    courseEngineRef.current?.applySlotLayout(sandboxBanks[bankIdx]);
+  };
+
+  const handleOpenGachaCapsule = () => {
+    if (!pendingGacha || gachaPhase !== 'closed') return;
+    soundEngine.unlock();
+    soundEngine.playGachaShake();
+    setGachaPhase('shaking');
+    window.setTimeout(() => {
+      soundEngine.playGachaOpen();
+      setUnlockedRewards((prev) =>
+        prev.includes(pendingGacha.id) ? prev : [...prev, pendingGacha.id]
+      );
+      setGachaPhase('opened');
+    }, 480);
+  };
+
+  const handleEquipGachaReward = () => {
+    if (!pendingGacha) return;
+    soundEngine.unlock();
+    soundEngine.playSnap(4);
+    if (pendingGacha.kind === 'driver' && pendingGacha.driver) {
+      setCarConfig((prev) => ({ ...prev, driver: pendingGacha.driver! }));
+    } else if (pendingGacha.kind === 'paint' && pendingGacha.paint) {
+      setCarConfig((prev) => ({ ...prev, paint: pendingGacha.paint! }));
+    }
+    setPendingGacha(null);
+    setGachaPhase('closed');
   };
 
   const handleSelectTool = (tool: BuilderToolType, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -516,9 +588,19 @@ export const App: React.FC = () => {
           >
             <IconDriver driver={carConfig.driver} />
           </button>
+          <button
+            className={`lego-btn garage-tab-btn p-purple ${garageTab === 'paint' ? 'tab-active' : ''}`}
+            onClick={() => {
+              soundEngine.playSnap(4);
+              setGarageTab('paint');
+            }}
+            aria-label="いろ"
+          >
+            <IconPaint paint={carConfig.paint ?? 'default'} />
+          </button>
         </div>
 
-        <div className="garage-dock">
+        <div className={`garage-dock ${garageTab === 'driver' ? 'garage-dock-many' : ''}`}>
           {garageTab === 'body' &&
             CAR_BODIES.map((b) => (
               <button
@@ -550,19 +632,65 @@ export const App: React.FC = () => {
               </button>
             ))}
           {garageTab === 'driver' &&
-            DRIVERS.map((d) => (
-              <button
-                key={d}
-                className={`g-chip-card ${carConfig.driver === d ? 'active' : ''}`}
-                onClick={() => updateCar({ driver: d })}
-              >
-                <IconDriver driver={d} />
-              </button>
-            ))}
+            DRIVERS.map((d) => {
+              const unlocked = isDriverUnlocked(d, unlockedRewards);
+              return (
+                <button
+                  key={d}
+                  className={`g-chip-card ${carConfig.driver === d ? 'active' : ''} ${
+                    !unlocked ? 'locked-chip' : ''
+                  }`}
+                  onClick={() => {
+                    if (!unlocked) {
+                      soundEngine.unlock();
+                      soundEngine.playGachaShake();
+                      return;
+                    }
+                    updateCar({ driver: d });
+                  }}
+                >
+                  <IconDriver driver={d} />
+                  {!unlocked && (
+                    <span className="chip-lock-badge">
+                      <IconLock />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          {garageTab === 'paint' &&
+            PAINTS.map((p) => {
+              const unlocked = isPaintUnlocked(p, unlockedRewards);
+              return (
+                <button
+                  key={p}
+                  className={`g-chip-card ${(carConfig.paint ?? 'default') === p ? 'active' : ''} ${
+                    !unlocked ? 'locked-chip' : ''
+                  }`}
+                  onClick={() => {
+                    if (!unlocked) {
+                      soundEngine.unlock();
+                      soundEngine.playGachaShake();
+                      return;
+                    }
+                    updateCar({ paint: p });
+                  }}
+                >
+                  <IconPaint paint={p} />
+                  {!unlocked && (
+                    <span className="chip-lock-badge">
+                      <IconLock />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
         </div>
 
         <button
-          className="lego-btn dome-btn garage-dome-btn p-green"
+          className={`lego-btn dome-btn garage-dome-btn p-green ${
+            garageTab === 'driver' ? 'garage-dome-tall' : ''
+          }`}
           onClick={() => {
             soundEngine.unlock();
             soundEngine.playLaunch();
@@ -784,6 +912,32 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* Free Build Sandbox 3-Slot Auto-Save Bank Bar (Save & switch between 3 custom courses with 1 tap!) */}
+      {isSandboxMode && runState === 'editing' && (
+        <div className="sandbox-bank-bar" aria-label="じぶんコースほぞんわく">
+          {([0, 1, 2] as const).map((bankIdx) => {
+            const count = Object.values(sandboxBanks[bankIdx]).filter(Boolean).length;
+            const dots = Math.min(5, count);
+            const active = activeSandboxBank === bankIdx;
+            return (
+              <button
+                key={bankIdx}
+                className={`lego-btn sandbox-bank-btn ${active ? 'p-yellow active' : 'p-blue'}`}
+                onClick={(e) => handleSwitchSandboxBank(bankIdx, e)}
+                aria-label={`コース${bankIdx + 1}`}
+              >
+                <span className="bank-num">{bankIdx + 1}</span>
+                <span className="bank-dots">
+                  {Array.from({ length: 5 }).map((_, di) => (
+                    <span key={di} className={`bank-dot ${di < dots ? 'on' : ''}`} />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Portrait Smartphone Left / Right Camera Pan Buttons while editing */}
       {runState === 'editing' && (
         <>
@@ -862,8 +1016,42 @@ export const App: React.FC = () => {
         <span className="space-key-hint">SPACE</span>
       </button>
 
-      {/* Goal Celebration Overlay (waits 0.85s so child sees kusudama burst clearly!) */}
-      {runState === 'goal' && showGoalUi && (
+      {/* Goal Celebration Overlay OR Interactive Toy Gacha Capsule Reward! */}
+      {runState === 'goal' && showGoalUi && pendingGacha && (
+        <div className="gacha-overlay">
+          {gachaPhase !== 'opened' ? (
+            <button
+              className={`gacha-capsule-btn ${gachaPhase === 'shaking' ? 'shaking' : ''}`}
+              onClick={handleOpenGachaCapsule}
+              aria-label="ガチャをあける"
+            >
+              <div className="gacha-halo" />
+              <IconGachaCapsule topColor={pendingGacha.capsuleTopColor} size="132px" />
+              <span className="gacha-tap-badge">★</span>
+            </button>
+          ) : (
+            <div className="gacha-reveal-card">
+              <div className="gacha-reveal-icon">
+                {pendingGacha.kind === 'driver' && pendingGacha.driver && (
+                  <IconDriver driver={pendingGacha.driver} />
+                )}
+                {pendingGacha.kind === 'paint' && pendingGacha.paint && (
+                  <IconPaint paint={pendingGacha.paint} />
+                )}
+              </div>
+              <button
+                className="lego-btn gacha-equip-btn p-green"
+                onClick={handleEquipGachaReward}
+                aria-label="これをつかう"
+              >
+                <IconCheck />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {runState === 'goal' && showGoalUi && !pendingGacha && (
         <div className="goal-overlay">
           <div className="goal-stars-row">
             <IconStar filled size="44px" />

@@ -129,6 +129,73 @@ function buildDriver(driver: DriverType): THREE.Group {
     const tip = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), getPlasticMaterial(LEGO_COLORS.red));
     tip.position.set(0, 1.0, 0);
     g.add(torso, chest, head, visor, stalk, tip);
+  } else if (driver === 'panda') {
+    // Adorable black-and-white LEGO Panda!
+    const torso = createLegoBrick(0.46, 0.36, 0.42, LEGO_COLORS.charcoal, { studs: false });
+    torso.position.set(0, 0.18, 0);
+    const belly = createLegoBrick(0.14, 0.24, 0.26, LEGO_COLORS.white, { studs: false });
+    belly.position.set(0.2, 0.18, 0);
+    const head = createLegoBrick(0.52, 0.44, 0.48, LEGO_COLORS.white, { studs: false });
+    head.position.set(0, 0.56, 0);
+    const blackMat = getPlasticMaterial(LEGO_COLORS.charcoal);
+    const whiteMat = getPlasticMaterial(LEGO_COLORS.white);
+    [-1, 1].forEach((s) => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 12), blackMat);
+      ear.position.set(-0.04, 0.82, s * 0.2);
+      const patch = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), blackMat);
+      patch.position.set(0.24, 0.61, s * 0.12);
+      const eyeDot = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), whiteMat);
+      eyeDot.position.set(0.31, 0.63, s * 0.12);
+      g.add(ear, patch, eyeDot);
+    });
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), blackMat);
+    nose.position.set(0.29, 0.5, 0);
+    g.add(torso, belly, head, nose);
+  } else if (driver === 'bunny') {
+    // Cute white & pink LEGO Bunny with tall ears!
+    const torso = createLegoBrick(0.46, 0.36, 0.42, '#ff69b4', { studs: false });
+    torso.position.set(0, 0.18, 0);
+    const head = createLegoBrick(0.48, 0.42, 0.46, LEGO_COLORS.white, { studs: false });
+    head.position.set(0, 0.55, 0);
+    const pupilMat = getPlasticMaterial(LEGO_COLORS.charcoal);
+    const pinkMat = getPlasticMaterial('#ff7ab8');
+    [-1, 1].forEach((s) => {
+      const ear = createLegoBrick(0.14, 0.48, 0.14, LEGO_COLORS.white, { studs: false });
+      ear.position.set(-0.04, 0.96, s * 0.14);
+      ear.rotation.x = s * 0.12;
+      const innerEar = createLegoBrick(0.06, 0.34, 0.08, '#ff7ab8', { studs: false });
+      innerEar.position.set(0.05, 0.94, s * 0.14);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), pupilMat);
+      eye.position.set(0.24, 0.6, s * 0.12);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), pinkMat);
+      cheek.position.set(0.24, 0.5, s * 0.18);
+      g.add(ear, innerEar, eye, cheek);
+    });
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), pinkMat);
+    nose.position.set(0.26, 0.52, 0);
+    g.add(torso, head, nose);
+  } else if (driver === 'giraffe') {
+    // Cheerful yellow & orange spotted LEGO Giraffe!
+    const torso = createLegoBrick(0.44, 0.46, 0.4, LEGO_COLORS.yellow, { studs: false });
+    torso.position.set(0, 0.23, 0);
+    const spot1 = createLegoBrick(0.14, 0.14, 0.42, LEGO_COLORS.orange, { studs: false });
+    spot1.position.set(0.05, 0.24, 0);
+    const head = createLegoBrick(0.54, 0.38, 0.42, LEGO_COLORS.yellow, { studs: false });
+    head.position.set(0.08, 0.65, 0);
+    const snout = createLegoBrick(0.22, 0.2, 0.32, LEGO_COLORS.cream, { studs: false });
+    snout.position.set(0.36, 0.58, 0);
+    const brownMat = getPlasticMaterial(LEGO_COLORS.brown);
+    const pupilMat = getPlasticMaterial(LEGO_COLORS.charcoal);
+    [-1, 1].forEach((s) => {
+      const horn = createLegoBrick(0.08, 0.24, 0.08, LEGO_COLORS.orange, { studs: false });
+      horn.position.set(-0.04, 0.94, s * 0.11);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), brownMat);
+      tip.position.set(-0.04, 1.08, s * 0.11);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), pupilMat);
+      eye.position.set(0.28, 0.72, s * 0.16);
+      g.add(horn, tip, eye);
+    });
+    g.add(torso, spot1, head, snout);
   } else {
     // Classic yellow LEGO Hero / Firefighter!
     const torso = createLegoBrick(0.46, 0.38, 0.44, LEGO_COLORS.red, { studs: false });
@@ -526,6 +593,59 @@ export function buildLegoVehicle(config: CarConfig): VehicleVisualHandle {
 
     bodyGroup.add(base, cabLower, cabGlass, bedPivot);
     driverPos.set(0.62, 0.52, 0);
+  }
+
+  // Apply special Gacha unlockable vehicle paint finish (Gold / Rainbow / Candy Pink)!
+  if (config.paint && config.paint !== 'default') {
+    const sirenSet = new Set<THREE.Object3D>(sirens);
+    const cargoSet = new Set<THREE.Object3D>(dumpCargoMeshes ?? []);
+    const rainbowPalette = [
+      LEGO_COLORS.red,
+      LEGO_COLORS.orange,
+      LEGO_COLORS.yellow,
+      LEGO_COLORS.green,
+      LEGO_COLORS.skyBlue,
+      LEGO_COLORS.purple
+    ];
+    let paintIdx = 0;
+    const goldMat = getPlasticMaterial(LEGO_COLORS.gold, {
+      metalness: 0.52,
+      roughness: 0.14,
+      clearcoat: 1.0
+    });
+    const pinkMat = getPlasticMaterial('#ff5fa8', {
+      roughness: 0.16,
+      clearcoat: 0.96
+    });
+
+    bodyGroup.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (sirenSet.has(obj)) return;
+      // Preserve dump truck's colorful cargo bricks and translucent windshields/lamps!
+      let parent: THREE.Object3D | null = obj;
+      while (parent) {
+        if (cargoSet.has(parent)) return;
+        parent = parent.parent;
+      }
+      const mat = obj.material as THREE.MeshPhysicalMaterial | undefined;
+      if (!mat || mat.transparent) return;
+      if (mat.emissiveIntensity && mat.emissiveIntensity > 0.3) return;
+      // Keep dark chassis underbody slightly darker on pink/rainbow, gleaming gold on gold!
+      const hex = mat.color?.getHexString();
+      if (hex === '263040' || hex === '2b3e58') return;
+
+      if (config.paint === 'gold') {
+        obj.material = goldMat;
+      } else if (config.paint === 'pink') {
+        obj.material = pinkMat;
+      } else if (config.paint === 'rainbow') {
+        obj.material = getPlasticMaterial(rainbowPalette[paintIdx % rainbowPalette.length], {
+          roughness: 0.18,
+          clearcoat: 0.92
+        });
+        paintIdx++;
+      }
+    });
   }
 
   root.add(bodyGroup);

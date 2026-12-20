@@ -3,13 +3,31 @@ export type ScreenMode = 'title' | 'course' | 'garage';
 export type CarBodyType = 'fire' | 'police' | 'racer' | 'shinkansen' | 'dump';
 export type WheelType = 'normal' | 'big' | 'crawler' | 'mix';
 export type GadgetType = 'rocket' | 'blade' | 'ladder' | 'propeller';
-export type DriverType = 'dino' | 'bear' | 'robot' | 'hero';
+export type DriverType = 'dino' | 'bear' | 'robot' | 'hero' | 'panda' | 'bunny' | 'giraffe';
+export type CarPaintType = 'default' | 'gold' | 'rainbow' | 'pink';
 
 export interface CarConfig {
   body: CarBodyType;
   wheel: WheelType;
   gadget: GadgetType;
   driver: DriverType;
+  paint?: CarPaintType;
+}
+
+export type GachaRewardId =
+  | 'driver:panda'
+  | 'paint:gold'
+  | 'driver:bunny'
+  | 'paint:rainbow'
+  | 'driver:giraffe'
+  | 'paint:pink';
+
+export interface GachaReward {
+  id: GachaRewardId;
+  kind: 'driver' | 'paint';
+  driver?: DriverType;
+  paint?: CarPaintType;
+  capsuleTopColor: string;
 }
 
 export type SlotPartType =

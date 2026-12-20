@@ -1,5 +1,5 @@
 import React from 'react';
-import { BuilderToolType, CarBodyType, DriverType, GadgetType, WheelType } from '../types/game';
+import { BuilderToolType, CarBodyType, CarPaintType, DriverType, GadgetType, WheelType } from '../types/game';
 
 export const IconPlay: React.FC = () => (
   <svg width="52%" height="52%" viewBox="0 0 36 36" fill="none" style={{ transform: 'translateX(6%)' }}>
@@ -422,6 +422,54 @@ export const IconDriver: React.FC<{ driver: DriverType }> = ({ driver }) => {
       </svg>
     );
   }
+  if (driver === 'panda') {
+    return (
+      <svg width="68%" height="70%" viewBox="0 0 44 44">
+        <circle cx="11" cy="12" r="6" fill="#1e293b" />
+        <circle cx="33" cy="12" r="6" fill="#1e293b" />
+        <rect x="8" y="12" width="28" height="24" rx="9" fill="#ffffff" stroke="#334155" strokeWidth="2" />
+        <ellipse cx="16" cy="22" rx="4.5" ry="5.5" fill="#1e293b" />
+        <ellipse cx="28" cy="22" rx="4.5" ry="5.5" fill="#1e293b" />
+        <circle cx="16.5" cy="21" r="1.7" fill="#ffffff" />
+        <circle cx="27.5" cy="21" r="1.7" fill="#ffffff" />
+        <ellipse cx="22" cy="28" rx="3" ry="2.2" fill="#1e293b" />
+      </svg>
+    );
+  }
+  if (driver === 'bunny') {
+    return (
+      <svg width="68%" height="74%" viewBox="0 0 44 46">
+        <rect x="11" y="3" width="7" height="16" rx="3.5" fill="#ffffff" stroke="#ec4899" strokeWidth="1.8" />
+        <rect x="26" y="3" width="7" height="16" rx="3.5" fill="#ffffff" stroke="#ec4899" strokeWidth="1.8" />
+        <rect x="13" y="6" width="3" height="10" rx="1.5" fill="#f9a8d4" />
+        <rect x="28" y="6" width="3" height="10" rx="1.5" fill="#f9a8d4" />
+        <rect x="8" y="16" width="28" height="23" rx="9" fill="#ffffff" stroke="#ec4899" strokeWidth="2" />
+        <circle cx="16" cy="25" r="2.2" fill="#1e293b" />
+        <circle cx="28" cy="25" r="2.2" fill="#1e293b" />
+        <circle cx="13" cy="30" r="2.4" fill="#f9a8d4" />
+        <circle cx="31" cy="30" r="2.4" fill="#f9a8d4" />
+        <ellipse cx="22" cy="29" rx="2.5" ry="2" fill="#ec4899" />
+      </svg>
+    );
+  }
+  if (driver === 'giraffe') {
+    return (
+      <svg width="68%" height="74%" viewBox="0 0 44 46">
+        <line x1="15" y1="6" x2="15" y2="15" stroke="#f97316" strokeWidth="3.5" strokeLinecap="round" />
+        <line x1="29" y1="6" x2="29" y2="15" stroke="#f97316" strokeWidth="3.5" strokeLinecap="round" />
+        <circle cx="15" cy="5.5" r="3" fill="#92400e" />
+        <circle cx="29" cy="5.5" r="3" fill="#92400e" />
+        <rect x="8" y="14" width="28" height="25" rx="8" fill="#ffd018" stroke="#d97706" strokeWidth="2" />
+        <circle cx="12" cy="20" r="2.6" fill="#f97316" />
+        <circle cx="32" cy="20" r="2.6" fill="#f97316" />
+        <ellipse cx="22" cy="31" rx="9" ry="5.5" fill="#fef3c7" />
+        <circle cx="17" cy="23" r="2.2" fill="#1e293b" />
+        <circle cx="27" cy="23" r="2.2" fill="#1e293b" />
+        <circle cx="19" cy="30" r="1.4" fill="#92400e" />
+        <circle cx="25" cy="30" r="1.4" fill="#92400e" />
+      </svg>
+    );
+  }
   return (
     <svg width="68%" height="70%" viewBox="0 0 44 44">
       <rect x="10" y="15" width="24" height="21" rx="7" fill="#ffd018" stroke="#b45309" strokeWidth="2" />
@@ -432,3 +480,79 @@ export const IconDriver: React.FC<{ driver: DriverType }> = ({ driver }) => {
     </svg>
   );
 };
+
+export const IconPaint: React.FC<{ paint: CarPaintType }> = ({ paint }) => {
+  if (paint === 'gold') {
+    return (
+      <svg width="68%" height="68%" viewBox="0 0 44 44">
+        <defs>
+          <linearGradient id="goldPaintGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="50%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#b45309" />
+          </linearGradient>
+        </defs>
+        <circle cx="22" cy="22" r="16" fill="url(#goldPaintGrad)" stroke="#ffffff" strokeWidth="2.5" />
+        <path d="M22 9L24.5 16.5L32 19L24.5 21.5L22 29L19.5 21.5L12 19L19.5 16.5Z" fill="#ffffff" opacity="0.9" />
+      </svg>
+    );
+  }
+  if (paint === 'rainbow') {
+    return (
+      <svg width="68%" height="68%" viewBox="0 0 44 44">
+        <clipPath id="rbClip">
+          <circle cx="22" cy="22" r="16" />
+        </clipPath>
+        <g clipPath="url(#rbClip)">
+          <rect x="4" y="6" width="36" height="6" fill="#ef4444" />
+          <rect x="4" y="12" width="36" height="5.5" fill="#f97316" />
+          <rect x="4" y="17.5" width="36" height="5.5" fill="#facc15" />
+          <rect x="4" y="23" width="36" height="5.5" fill="#22c55e" />
+          <rect x="4" y="28.5" width="36" height="5.5" fill="#3b82f6" />
+          <rect x="4" y="34" width="36" height="6" fill="#a855f7" />
+        </g>
+        <circle cx="22" cy="22" r="16" fill="none" stroke="#ffffff" strokeWidth="2.5" />
+      </svg>
+    );
+  }
+  if (paint === 'pink') {
+    return (
+      <svg width="68%" height="68%" viewBox="0 0 44 44">
+        <circle cx="22" cy="22" r="16" fill="#ff5fa8" stroke="#ffffff" strokeWidth="2.5" />
+        <ellipse cx="16" cy="15" rx="5" ry="3" fill="#ffffff" opacity="0.55" transform="rotate(-25 16 15)" />
+        <path d="M22 31 C16 26 13 22.5 13 19.5 C13 17 15 15.5 17.5 15.5 C19.5 15.5 21 16.8 22 18.2 C23 16.8 24.5 15.5 26.5 15.5 C29 15.5 31 17 31 19.5 C31 22.5 28 26 22 31 Z" fill="#fff0f6" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="68%" height="68%" viewBox="0 0 44 44">
+      <circle cx="22" cy="22" r="16" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="2.5" />
+      <circle cx="15" cy="18" r="3.5" fill="#ef4444" />
+      <circle cx="25" cy="14" r="3.5" fill="#ffd018" />
+      <circle cx="29" cy="24" r="3.5" fill="#1d7ef0" />
+      <circle cx="18" cy="29" r="3.5" fill="#22c55e" />
+    </svg>
+  );
+};
+
+export const IconLock: React.FC = () => (
+  <svg width="18px" height="18px" viewBox="0 0 24 24" fill="none">
+    <path d="M7 11V8C7 5.2 9.2 3 12 3C14.8 3 17 5.2 17 8V11" stroke="#475569" strokeWidth="2.6" strokeLinecap="round" />
+    <rect x="4.5" y="10.5" width="15" height="11" rx="3.2" fill="#fbbf24" stroke="#92400e" strokeWidth="2" />
+    <circle cx="12" cy="16" r="1.8" fill="#78350f" />
+  </svg>
+);
+
+export const IconGachaCapsule: React.FC<{ topColor?: string; size?: string }> = ({
+  topColor = '#ef4444',
+  size = '100%'
+}) => (
+  <svg width={size} height={size} viewBox="0 0 80 80">
+    <circle cx="40" cy="40" r="34" fill="#ffffff" stroke="#334155" strokeWidth="3.5" />
+    <path d="M6 40 A34 34 0 0 1 74 40 Z" fill={topColor} stroke="#334155" strokeWidth="3.5" />
+    <rect x="6" y="36" width="68" height="8" fill="#ffd018" stroke="#334155" strokeWidth="2.5" />
+    <circle cx="40" cy="40" r="10" fill="#ffffff" stroke="#334155" strokeWidth="3" />
+    <circle cx="40" cy="40" r="5" fill="#fde047" />
+    <ellipse cx="26" cy="22" rx="8" ry="4.5" fill="#ffffff" opacity="0.55" transform="rotate(-28 26 22)" />
+  </svg>
+);

@@ -699,6 +699,7 @@ html, body, #root {
 }
 
 .g-chip-card {
+  position: relative;
   width: clamp(60px, 8.8cqi, 104px);
   height: clamp(46px, 6.6cqi, 78px);
   border-radius: clamp(10px, 1.2cqi, 15px);
@@ -711,6 +712,201 @@ html, body, #root {
   cursor: pointer;
   padding: 0;
   transition: transform 0.12s ease;
+}
+
+.g-chip-card.locked-chip {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+.g-chip-card.locked-chip > svg {
+  opacity: 0.42;
+  filter: grayscale(0.45);
+}
+
+.chip-lock-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
+/* ==================== SANDBOX 3-BANK AUTO-SAVE BAR ==================== */
+.sandbox-bank-bar {
+  position: absolute;
+  top: calc(70px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 3px solid #ffffff;
+  box-shadow: 0 5px 0 rgba(29, 78, 216, 0.35), 0 8px 18px rgba(15, 23, 42, 0.22);
+  z-index: 10;
+}
+
+.sandbox-bank-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 2.5px solid #ffffff;
+  gap: 6px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.sandbox-bank-btn.active {
+  color: #7c2d12;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.bank-num {
+  line-height: 1;
+}
+
+.bank-dots {
+  display: inline-flex;
+  gap: 2.5px;
+  align-items: center;
+}
+
+.bank-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.bank-dot.on {
+  background: #ffffff;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.9);
+}
+
+.sandbox-bank-btn.active .bank-dot {
+  background: rgba(124, 45, 18, 0.25);
+}
+
+.sandbox-bank-btn.active .bank-dot.on {
+  background: #dc2626;
+  box-shadow: none;
+}
+
+/* ==================== GOAL GACHA CAPSULE REWARD OVERLAY ==================== */
+.gacha-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 28;
+  animation: fadeIn 0.25s ease;
+}
+
+.gacha-capsule-btn {
+  position: relative;
+  width: 156px;
+  height: 156px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  animation: gachaBounce 1.35s ease-in-out infinite;
+}
+
+.gacha-capsule-btn.shaking {
+  animation: gachaShake 0.14s ease-in-out infinite;
+}
+
+.gacha-halo {
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.95) 0%, rgba(250, 204, 21, 0.35) 52%, rgba(250, 204, 21, 0) 74%);
+  pointer-events: none;
+}
+
+.gacha-tap-badge {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff06b, #f59e0b);
+  border: 3.5px solid #ffffff;
+  color: #991b1b;
+  font-size: 22px;
+  line-height: 33px;
+  text-align: center;
+  box-shadow: 0 4px 0 #b45309, 0 8px 16px rgba(15, 23, 42, 0.35);
+  pointer-events: none;
+}
+
+@keyframes gachaBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-10px) scale(1.06); }
+}
+
+@keyframes gachaShake {
+  0% { transform: rotate(-14deg) scale(1.08); }
+  50% { transform: rotate(14deg) scale(1.12); }
+  100% { transform: rotate(-14deg) scale(1.08); }
+}
+
+.gacha-reveal-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 26px 34px;
+  border-radius: 32px;
+  background: linear-gradient(180deg, #ffffff 0%, #fef9c3 100%);
+  border: 5px solid #ffffff;
+  box-shadow: 0 10px 0 #d97706, 0 22px 48px rgba(15, 23, 42, 0.45);
+  animation: revealPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes revealPop {
+  0% { transform: scale(0.35) rotate(-8deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.gacha-reveal-icon {
+  width: 124px;
+  height: 124px;
+  border-radius: 28px;
+  background: radial-gradient(circle, #ffffff 35%, #fef08a 100%);
+  border: 4px solid #fbbf24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(217, 119, 6, 0.28);
+}
+
+.gacha-equip-btn {
+  width: 108px;
+  height: 76px;
+  border-radius: 999px;
+  border: 4.5px solid #ffffff;
 }
 
 .g-chip-card svg {
@@ -902,18 +1098,18 @@ html, body, #root {
     bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
-  /* Garage portrait polish: horizontal tabs at top so 3D car has ZERO UI overlap! */
+  /* Garage portrait polish: 5 horizontal tabs at top so 3D car has ZERO UI overlap! */
   .garage-left-rail {
     top: calc(74px + env(safe-area-inset-top, 0px));
     left: 50%;
     transform: translateX(-50%);
     flex-direction: row;
-    gap: 10px;
+    gap: 8px;
   }
 
   .garage-tab-btn {
-    width: 60px;
-    height: 52px;
+    width: 54px;
+    height: 48px;
   }
 
   .garage-tab-btn.tab-active {
@@ -932,6 +1128,18 @@ html, body, #root {
     border-radius: 20px;
   }
 
+  .garage-dock-many {
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 9px;
+  }
+
+  .garage-dock-many .g-chip-card {
+    flex: 0 0 calc(25% - 6px);
+    max-width: none;
+    height: 52px;
+  }
+
   .g-chip-card {
     flex: 1 1 0;
     width: auto;
@@ -943,6 +1151,22 @@ html, body, #root {
 
   .garage-dome-btn {
     bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .garage-dome-btn.garage-dome-tall {
+    bottom: calc(158px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .sandbox-bank-bar {
+    top: calc(150px + env(safe-area-inset-top, 0px));
+    gap: 6px;
+    padding: 4px 6px;
+  }
+
+  .sandbox-bank-btn {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 14px;
   }
 
   .goal-overlay {
